@@ -4,6 +4,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PaymentRepositoryImpl } from './src/data/repositories/PaymentRepositoryImpl';
 import { AppearanceRepositoryImpl } from './src/data/repositories/AppearanceRepositoryImpl';
 import { SalaryRepositoryImpl } from './src/data/repositories/SalaryRepositoryImpl';
+import { DialogProvider } from './src/presentation/context/DialogContext';
 import { PaymentProvider } from './src/presentation/context/PaymentContext';
 import { SalaryProvider } from './src/presentation/context/SalaryContext';
 import { HomeScreen } from './src/presentation/screens/HomeScreen';
@@ -17,11 +18,13 @@ export default function App(): React.JSX.Element {
   return (
     <SafeAreaProvider>
       <ThemeProvider repository={appearanceRepository}>
-        <PaymentProvider repository={paymentRepository}>
-          <SalaryProvider repository={salaryRepository}>
-            <HomeScreen />
-          </SalaryProvider>
-        </PaymentProvider>
+        <DialogProvider>
+          <PaymentProvider repository={paymentRepository}>
+            <SalaryProvider repository={salaryRepository}>
+              <HomeScreen />
+            </SalaryProvider>
+          </PaymentProvider>
+        </DialogProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

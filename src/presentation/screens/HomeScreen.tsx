@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   SectionList,
   StyleSheet,
@@ -26,6 +25,7 @@ import {
   type Payment,
   type PaymentStatusFilter,
 } from '../../domain/entities/Payment';
+import { BrandLogo } from '../components/BrandLogo';
 import { EmptyState, type EmptyStateProps } from '../components/EmptyState';
 import { IconButton } from '../components/IconButton';
 import { MonthSwitcher } from '../components/MonthSwitcher';
@@ -34,6 +34,7 @@ import { SalaryCard } from '../components/SalaryCard';
 import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
 import { Snackbar, type SnackbarMessage } from '../components/Snackbar';
 import { SummaryHero, type UpcomingHint } from '../components/SummaryHero';
+import { useDialog } from '../context/DialogContext';
 import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
 import { useSalary } from '../context/SalaryContext';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
@@ -178,9 +179,7 @@ export function HomeScreen(): React.JSX.Element {
 
   const dismissSnackbar = useCallback(() => setSnackbar(null), []);
 
-  const showError = useCallback((title: string, error: unknown) => {
-    Alert.alert(title, getErrorMessage(error));
-  }, []);
+  const { confirm, showError } = useDialog();
 
   // --- Navigation -------------------------------------------------------------
 
@@ -244,28 +243,31 @@ export function HomeScreen(): React.JSX.Element {
 
   const confirmDelete = useCallback(
     (payment: Payment) => {
-      Alert.alert('Ödeme silinsin mi?', `“${payment.name}” listeden kaldırılacak.`, [
-        { text: 'Vazgeç', style: 'cancel' },
-        {
-          text: 'Sil',
-          style: 'destructive',
+      const run = async (): Promise<void> => {
+        const confirmed = await confirm({
+          title: 'Ödeme silinsin mi?',
+          message: `“${payment.name}” listeden kaldırılacak. Bildirimdeki “Geri\u00A0Al” ile geri getirebilirsin.`,
+          tone: 'danger',
+          confirmLabel: 'Sil',
+        });
+        if (!confirmed) return;
+        closeModal();
+        try {
+          await deletePayment(payment.id);
+        } catch (error) {
+          await showError('Silinemedi', error);
+          return;
+        }
+        showSnackbar(`“${payment.name}” silindi`, {
+          label: 'Geri Al',
           onPress: () => {
-            closeModal();
-            deletePayment(payment.id)
-              .then(() =>
-                showSnackbar(`“${payment.name}” silindi`, {
-                  label: 'Geri Al',
-                  onPress: () => {
-                    restorePayments([payment]).catch((error: unknown) => showError('Geri alınamadı', error));
-                  },
-                }),
-              )
-              .catch((error: unknown) => showError('Silinemedi', error));
+            restorePayments([payment]).catch((error: unknown) => showError('Geri alınamadı', error));
           },
-        },
-      ]);
+        });
+      };
+      void run();
     },
-    [closeModal, deletePayment, restorePayments, showSnackbar, showError],
+    [confirm, closeModal, deletePayment, restorePayments, showSnackbar, showError],
   );
 
   const handleSaved = useCallback(
@@ -386,6 +388,7 @@ export function HomeScreen(): React.JSX.Element {
         accessibilityElementsHidden={isOverlayOpen}
       >
         <View style={styles.header}>
+          <BrandLogo size={52} />
           <View style={styles.headerText}>
             <Text style={styles.today}>{formatTodayLabel(today)}</Text>
             <Text style={styles.title} accessibilityRole="header">
@@ -472,6 +475,7 @@ const createStyles = (theme: Theme) =>
     header: {
       flexDirection: 'row',
       alignItems: 'center',
+      gap: 12,
       paddingHorizontal: 20,
       paddingTop: 8,
     },

@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useReducer, useRef } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -47,10 +46,10 @@ import {
 import { CategoryIcon } from '../components/CategoryIcon';
 import { IconButton } from '../components/IconButton';
 import { ScreenOverlay } from '../components/ScreenOverlay';
+import { useDialog } from '../context/DialogContext';
 import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import { getErrorMessage } from '../utils/errors';
 import { formatLongDate, formatRelativeDay } from '../utils/format';
 
 export interface PaymentSaveResult {
@@ -249,6 +248,7 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
   const styles = useThemedStyles(createStyles);
   const { today } = usePaymentState();
   const { addPayment, updatePayment } = usePaymentActions();
+  const { showError } = useDialog();
   const [state, dispatch] = useReducer(formReducer, { payment, defaultMonth, today }, createInitialFormState);
   const nameInputRef = useRef<TextInput>(null);
 
@@ -310,9 +310,9 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
         return;
       }
       dispatch({ type: 'SUBMIT_FAILED', errors: {} });
-      Alert.alert('Kaydedilemedi', getErrorMessage(error));
+      await showError('Kaydedilemedi', error);
     }
-  }, [values, payment, addPayment, updatePayment, onClose, onSaved]);
+  }, [values, payment, addPayment, updatePayment, onClose, onSaved, showError]);
 
   const handleSubmit = useCallback(() => {
     if (!isSubmitting) void submit();

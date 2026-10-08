@@ -1,14 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { formatMoneyInput, parseMoney, type MinorUnits } from '../../domain/entities/Payment';
 import { SalaryValidationError, shareOfSalary, validateSalaryInput } from '../../domain/entities/Salary';
 import { SheetModal } from '../components/SheetModal';
+import { useDialog } from '../context/DialogContext';
 import { useSalary } from '../context/SalaryContext';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import { getErrorMessage } from '../utils/errors';
 import { formatPercentPossessive } from '../utils/format';
 
 export type SalarySaveResult = 'saved' | 'removed';
@@ -39,6 +39,7 @@ function SalaryForm({ monthTotal, onClose, onSaved }: SalaryFormProps): React.JS
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { salary, saveSalary, clearSalary } = useSalary();
+  const { confirm, showError } = useDialog();
 
   const [amountText, setAmountText] = useState(() => (salary === null ? '' : formatMoneyInput(salary.monthlyAmount)));
   const [error, setError] = useState<string | null>(null);
@@ -77,27 +78,30 @@ function SalaryForm({ monthTotal, onClose, onSaved }: SalaryFormProps): React.JS
       .catch((saveError: unknown) => {
         setIsSubmitting(false);
         if (saveError instanceof SalaryValidationError) setError(saveError.message);
-        else Alert.alert('Kaydedilemedi', getErrorMessage(saveError));
+        else void showError('Kaydedilemedi', saveError);
       });
-  }, [isSubmitting, parsedAmount, amountText, saveSalary, onClose, onSaved]);
+  }, [isSubmitting, parsedAmount, amountText, saveSalary, onClose, onSaved, showError]);
 
   const handleRemove = useCallback(() => {
-    Alert.alert('Maaş bilgisi silinsin mi?', 'Ödemelerin maaşa oranı artık gösterilmeyecek.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: () => {
-          clearSalary()
-            .then(() => {
-              onClose();
-              onSaved('removed');
-            })
-            .catch((removeError: unknown) => Alert.alert('Silinemedi', getErrorMessage(removeError)));
-        },
-      },
-    ]);
-  }, [clearSalary, onClose, onSaved]);
+    const run = async (): Promise<void> => {
+      const confirmed = await confirm({
+        title: 'Maaş bilgisi silinsin mi?',
+        message: 'Ödemelerin maaşa oranı artık gösterilmeyecek.',
+        tone: 'danger',
+        confirmLabel: 'Sil',
+      });
+      if (!confirmed) return;
+      try {
+        await clearSalary();
+      } catch (error) {
+        await showError('Silinemedi', error);
+        return;
+      }
+      onClose();
+      onSaved('removed');
+    };
+    void run();
+  }, [confirm, clearSalary, showError, onClose, onSaved]);
 
   return (
     <View>

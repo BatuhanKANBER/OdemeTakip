@@ -1,21 +1,22 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { filterPayments, formatMoney, type Payment } from '../../domain/entities/Payment';
 import { THEME_MODES } from '../../domain/entities/Appearance';
 import { AccentPicker } from '../components/AccentPicker';
+import { BrandLogo } from '../components/BrandLogo';
 import { IconButton } from '../components/IconButton';
 import { ScreenOverlay } from '../components/ScreenOverlay';
 import { SettingsRow, SettingsSection } from '../components/SettingsList';
+import { useDialog } from '../context/DialogContext';
 import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
 import { useSalary } from '../context/SalaryContext';
 import { useAppReset } from '../hooks/useAppReset';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
 import { THEME_MODE_META } from '../theme/appearanceMeta';
-import { getErrorMessage } from '../utils/errors';
 import { formatMonthLabel } from '../utils/format';
 import { SalaryModal, type SalarySaveResult } from './SalaryModal';
 
@@ -51,6 +52,7 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
   const { payments, selectedMonth, summary } = usePaymentState();
   const { deletePayments, restorePayments } = usePaymentActions();
   const resetApp = useAppReset();
+  const { confirm, showError } = useDialog();
 
   const [isSalaryModalVisible, setIsSalaryModalVisible] = useState(false);
 
@@ -60,71 +62,73 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
     [payments, selectedMonth],
   );
 
-  const showError = useCallback((title: string, error: unknown) => {
-    Alert.alert(title, getErrorMessage(error));
-  }, []);
-
   const deleteWithUndo = useCallback(
-    (targets: ReadonlyArray<Payment>, successText: string) => {
-      deletePayments(targets.map((payment) => payment.id))
-        .then(() =>
-          onNotify(successText, {
-            label: 'Geri Al',
-            onPress: () => {
-              restorePayments(targets).catch((error: unknown) => showError('Geri alınamadı', error));
-            },
-          }),
-        )
-        .catch((error: unknown) => showError('Silinemedi', error));
+    async (targets: ReadonlyArray<Payment>, successText: string): Promise<void> => {
+      try {
+        await deletePayments(targets.map((payment) => payment.id));
+      } catch (error) {
+        await showError('Silinemedi', error);
+        return;
+      }
+      onNotify(successText, {
+        label: 'Geri Al',
+        onPress: () => {
+          restorePayments(targets).catch((error: unknown) => showError('Geri alınamadı', error));
+        },
+      });
     },
     [deletePayments, restorePayments, onNotify, showError],
   );
 
   const confirmDeleteMonth = useCallback(() => {
     if (monthPayments.length === 0) return;
-    Alert.alert(`${monthLabel} ödemeleri silinsin mi?`, `Bu aya ait ${monthPayments.length} ödeme silinecek.`, [
-      { text: 'Vazgeç', style: 'cancel' },
-      {
-        text: 'Sil',
-        style: 'destructive',
-        onPress: () => deleteWithUndo(monthPayments, `${monthLabel} ödemeleri silindi`),
-      },
-    ]);
-  }, [monthPayments, monthLabel, deleteWithUndo]);
+    const run = async (): Promise<void> => {
+      const confirmed = await confirm({
+        title: `${monthLabel} ödemeleri silinsin mi?`,
+        message: `Bu aya ait ${monthPayments.length} ödeme silinecek. Bildirimdeki “Geri\u00A0Al” ile geri getirebilirsin.`,
+        tone: 'danger',
+        confirmLabel: 'Sil',
+      });
+      if (confirmed) await deleteWithUndo(monthPayments, `${monthLabel} ödemeleri silindi`);
+    };
+    void run();
+  }, [confirm, monthPayments, monthLabel, deleteWithUndo]);
 
   const confirmDeleteAll = useCallback(() => {
     if (payments.length === 0) return;
-    Alert.alert(
-      'Tüm ödemeler silinsin mi?',
-      `Kayıtlı ${payments.length} ödemenin tamamı silinecek. Maaş bilgisi ve tema ayarları korunur.`,
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        { text: 'Tümünü Sil', style: 'destructive', onPress: () => deleteWithUndo(payments, 'Tüm ödemeler silindi') },
-      ],
-    );
-  }, [payments, deleteWithUndo]);
+    const run = async (): Promise<void> => {
+      const confirmed = await confirm({
+        title: 'Tüm ödemeler silinsin mi?',
+        message: `Kayıtlı ${payments.length} ödemenin tamamı silinecek. Maaş bilgisi ve tema ayarları korunur.`,
+        tone: 'danger',
+        confirmLabel: 'Tümünü Sil',
+      });
+      if (confirmed) await deleteWithUndo(payments, 'Tüm ödemeler silindi');
+    };
+    void run();
+  }, [confirm, payments, deleteWithUndo]);
 
   const confirmReset = useCallback(() => {
-    Alert.alert(
-      'Uygulama sıfırlansın mı?',
-      'Tüm ödemeler, maaş bilgisi, tema rengi ve görünüm ayarı kalıcı olarak silinecek. Bu işlem geri alınamaz.',
-      [
-        { text: 'Vazgeç', style: 'cancel' },
-        {
-          text: 'Sıfırla',
-          style: 'destructive',
-          onPress: () => {
-            resetApp()
-              .then(() => {
-                onClose();
-                onNotify('Uygulama sıfırlandı');
-              })
-              .catch((error: unknown) => showError('Sıfırlama tamamlanamadı', error));
-          },
-        },
-      ],
-    );
-  }, [resetApp, onClose, onNotify, showError]);
+    const run = async (): Promise<void> => {
+      const confirmed = await confirm({
+        title: 'Uygulama sıfırlansın mı?',
+        message:
+          'Tüm ödemeler, maaş bilgisi, tema rengi ve görünüm ayarı kalıcı olarak silinecek. Bu işlem geri alınamaz.',
+        tone: 'danger',
+        confirmLabel: 'Sıfırla',
+      });
+      if (!confirmed) return;
+      try {
+        await resetApp();
+      } catch (error) {
+        await showError('Sıfırlama tamamlanamadı', error);
+        return;
+      }
+      onClose();
+      onNotify('Uygulama sıfırlandı');
+    };
+    void run();
+  }, [confirm, resetApp, onClose, onNotify, showError]);
 
   const openSalaryModal = useCallback(() => setIsSalaryModalVisible(true), []);
   const closeSalaryModal = useCallback(() => setIsSalaryModalVisible(false), []);
@@ -217,9 +221,14 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
             />
           </SettingsSection>
 
-          <View style={styles.privacy}>
-            <Ionicons name="lock-closed-outline" size={14} color={theme.colors.textSecondary} />
-            <Text style={styles.privacyText}>Tüm veriler yalnızca bu cihazda saklanır.</Text>
+          <View style={styles.about}>
+            <BrandLogo size={64} />
+            <Text style={styles.appName}>OdemeTakip</Text>
+            <Text style={styles.appTagline}>Aylık ödemelerin, tek bakışta</Text>
+            <View style={styles.privacy}>
+              <Ionicons name="lock-closed-outline" size={14} color={theme.colors.textSecondary} />
+              <Text style={styles.privacyText}>Tüm veriler yalnızca bu cihazda saklanır.</Text>
+            </View>
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -262,6 +271,21 @@ const createStyles = (theme: Theme) =>
       paddingHorizontal: 20,
       paddingTop: 4,
       paddingBottom: 32,
+    },
+    about: {
+      alignItems: 'center',
+      gap: 6,
+      paddingTop: 8,
+    },
+    appName: {
+      marginTop: 6,
+      fontSize: 17,
+      fontWeight: '800',
+      color: theme.colors.textPrimary,
+    },
+    appTagline: {
+      fontSize: 13,
+      color: theme.colors.textSecondary,
     },
     privacy: {
       flexDirection: 'row',

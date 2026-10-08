@@ -21,6 +21,7 @@ export interface ThemeColors {
   readonly warningSoft: string;
   readonly danger: string;
   readonly dangerSoft: string;
+  readonly onDanger: string;
   readonly hero: string;
   readonly onHero: string;
   readonly onHeroMuted: string;
@@ -72,6 +73,7 @@ const LIGHT_NEUTRALS: NeutralColors = {
   warningSoft: '#F5E5C8',
   danger: '#A93522',
   dangerSoft: '#F6DDD5',
+  onDanger: '#FFFFFF',
   onHero: '#F4F1EA',
   onHeroMuted: 'rgba(244, 241, 234, 0.74)',
   heroTrack: 'rgba(244, 241, 234, 0.18)',
@@ -98,6 +100,7 @@ const DARK_NEUTRALS: NeutralColors = {
   warningSoft: 'rgba(229, 171, 89, 0.14)',
   danger: '#F29A85',
   dangerSoft: 'rgba(242, 154, 133, 0.13)',
+  onDanger: '#2A0E08',
   onHero: '#ECE8E0',
   onHeroMuted: 'rgba(236, 232, 224, 0.72)',
   heroTrack: 'rgba(236, 232, 224, 0.14)',
