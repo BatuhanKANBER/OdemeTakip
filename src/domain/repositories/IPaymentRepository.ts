@@ -1,13 +1,15 @@
-import type { Payment, PaymentChanges, PaymentInput } from '../entities/Payment';
+import type { PaidMonthChange, Payment, PaymentChanges, PaymentInput } from '../entities/Payment';
 import { DomainError } from '../errors';
 
 export interface IPaymentRepository {
   getAll(): Promise<ReadonlyArray<Payment>>;
   getById(id: string): Promise<Payment | null>;
-  /** @throws PaymentValidationError | PersistenceError */
-  create(input: PaymentInput): Promise<Payment>;
+  /** `paid` verilirse o ayın ödendi bilgisi de aynı yazmada kaydedilir. @throws PaymentValidationError | PersistenceError */
+  create(input: PaymentInput, paid?: PaidMonthChange): Promise<Payment>;
   /** @throws PaymentNotFoundError | PaymentValidationError | PersistenceError */
-  update(id: string, changes: PaymentChanges): Promise<Payment>;
+  update(id: string, changes: PaymentChanges, paid?: PaidMonthChange): Promise<Payment>;
+  /** Tek bir ayın ödendi bilgisini değiştirir. @throws PaymentNotFoundError | PersistenceError */
+  setPaidMonth(id: string, change: PaidMonthChange): Promise<Payment>;
   /** Silinen kayıtları aynı kimlikle geri yükler (geri al). @throws PaymentValidationError | PersistenceError */
   restore(payments: ReadonlyArray<Payment>): Promise<ReadonlyArray<Payment>>;
   /** İdempotent: kayıt yoksa sessizce tamamlanır. @throws PersistenceError */

@@ -1,8 +1,13 @@
 import {
+  MAX_REPEAT_MONTHS,
   daysBetween,
+  getLastMonth,
+  getYearMonth,
   parseIsoDate,
   type IsoDate,
-  type Payment,
+  type PaymentOccurrence,
+  type PaymentStatus,
+  type RepeatMonths,
   type YearMonth,
 } from '../../domain/entities/Payment';
 import type { Tone } from '../theme/theme';
@@ -63,9 +68,12 @@ export function formatWeekdayDate(value: IsoDate, { withYear = true }: { readonl
   return `${date.getDate()} ${monthName(date.getMonth() + 1)}${year}, ${WEEKDAY_NAMES[date.getDay()] ?? ''}`;
 }
 
-export function describeDue(payment: Payment, today: IsoDate): DueDescription {
-  if (payment.status === 'PAID') return { label: 'Ödendi', tone: 'success' };
-  const days = daysBetween(today, payment.dueDate);
+export function describeDue(
+  { status, dueDate }: { readonly status: PaymentStatus; readonly dueDate: IsoDate },
+  today: IsoDate,
+): DueDescription {
+  if (status === 'PAID') return { label: 'Ödendi', tone: 'success' };
+  const days = daysBetween(today, dueDate);
   if (days === null) return { label: 'Bekliyor', tone: 'neutral' };
   if (days < 0) return { label: `${Math.abs(days)} gün gecikti`, tone: 'danger' };
   if (days === 0) return { label: 'Bugün son gün', tone: 'warning' };
@@ -118,4 +126,36 @@ export function formatPercentPossessive(ratio: number): string {
   const text = formatPercent(ratio);
   const [integerPart = '0', fractionPart] = text.slice(1).split(',');
   return `${text}'${possessiveSuffix(fractionPart ?? integerPart)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Tekrar
+// ---------------------------------------------------------------------------
+
+export interface RepeatOption {
+  readonly value: RepeatMonths;
+  readonly label: string;
+}
+
+/** Tek sefer, 2–12 ay ve her ay. */
+export const REPEAT_OPTIONS: ReadonlyArray<RepeatOption> = [
+  { value: 1, label: 'Tek sefer' },
+  ...Array.from({ length: MAX_REPEAT_MONTHS - 1 }, (_, index) => ({ value: index + 2, label: `${index + 2} ay` })),
+  { value: null, label: 'Her ay' },
+];
+
+/** Listede gösterilecek kısa tekrar bilgisi: "3/5", "Her ay"; tek seferlikse `null`. */
+export function formatRepeatProgress({ index, total }: Pick<PaymentOccurrence, 'index' | 'total'>): string | null {
+  if (total === null) return 'Her ay';
+  return total > 1 ? `${index}/${total}` : null;
+}
+
+/** Formdaki seçimin açıklaması: "Ekim 2026 – Şubat 2027 · 5 ay". */
+export function describeRepeat(firstDueDate: IsoDate, repeatMonths: RepeatMonths): string {
+  const start = getYearMonth(firstDueDate);
+  if (start === null) return '';
+  if (repeatMonths === null) return `${formatMonthLabel(start)} itibarıyla her ay`;
+  if (repeatMonths === 1) return `Yalnızca ${formatMonthLabel(start)}`;
+  const last = getLastMonth({ firstDueDate, repeatMonths });
+  return last === null ? '' : `${formatMonthLabel(start)} – ${formatMonthLabel(last)} · ${repeatMonths} ay`;
 }

@@ -30,14 +30,25 @@ export interface YearMonth {
   readonly month: number;
 }
 
+/** Kaç ay tekrarlanacağı: 1 = tek seferlik, 2–12 = o kadar ay, `null` = her ay (süresiz). */
+export type RepeatMonths = number | null;
+
+/** Ay anahtarı: `YYYY-MM`. */
+export type MonthKey = string;
+
+export const MAX_REPEAT_MONTHS = 12;
+
+/** Tek seferlik ya da aylık tekrarlanan bir ödeme planı. */
 export interface Payment {
   readonly id: string;
   readonly name: string;
   readonly amount: MinorUnits;
-  readonly dueDate: IsoDate;
   readonly category: PaymentCategory;
-  readonly status: PaymentStatus;
-  readonly paidAt: IsoDateTime | null;
+  /** İlk ayın son ödeme tarihi; sonraki aylar aynı günü kullanır. */
+  readonly firstDueDate: IsoDate;
+  readonly repeatMonths: RepeatMonths;
+  /** Ödendi işaretlenen aylar ve işaretlenme zamanı. */
+  readonly paidMonths: Readonly<Record<MonthKey, IsoDateTime>>;
   readonly createdAt: IsoDateTime;
   readonly updatedAt: IsoDateTime;
 }
@@ -45,9 +56,9 @@ export interface Payment {
 export interface PaymentInput {
   readonly name: string;
   readonly amount: MinorUnits;
-  readonly dueDate: IsoDate;
   readonly category: PaymentCategory;
-  readonly status: PaymentStatus;
+  readonly firstDueDate: IsoDate;
+  readonly repeatMonths: RepeatMonths;
 }
 
 export type PaymentChanges = Partial<PaymentInput>;
@@ -56,9 +67,25 @@ export type PaymentField = keyof PaymentInput;
 
 export type PaymentValidationErrors = Readonly<Partial<Record<PaymentField, string>>>;
 
-export interface PaymentFilter {
+/** Bir ödemenin belirli bir aydaki örneği; listeler ve özetler bunun üzerinden çalışır. */
+export interface PaymentOccurrence {
+  /** `ödemeId@YYYY-MM` */
+  readonly key: string;
+  readonly payment: Payment;
   readonly month: YearMonth;
-  readonly status: PaymentStatusFilter;
+  readonly dueDate: IsoDate;
+  readonly status: PaymentStatus;
+  readonly paidAt: IsoDateTime | null;
+  /** 1'den başlayan ay sırası. */
+  readonly index: number;
+  /** Toplam ay sayısı; süresizse `null`. */
+  readonly total: number | null;
+}
+
+/** Bir ayın ödendi bilgisini değiştirme isteği. */
+export interface PaidMonthChange {
+  readonly month: YearMonth;
+  readonly paid: boolean;
 }
 
 export interface MonthlySummary {
@@ -129,6 +156,10 @@ export function isPaymentStatus(value: unknown): value is PaymentStatus {
 
 export function isPaymentCategory(value: unknown): value is PaymentCategory {
   return PAYMENT_CATEGORIES.some((category) => category === value);
+}
+
+export function isRepeatMonths(value: unknown): value is RepeatMonths {
+  return value === null || (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_REPEAT_MONTHS);
 }
 
 // ---------------------------------------------------------------------------
@@ -208,8 +239,23 @@ export function isSameYearMonth(a: YearMonth, b: YearMonth): boolean {
   return a.year === b.year && a.month === b.month;
 }
 
-export function toYearMonthKey({ year, month }: YearMonth): string {
+export function toYearMonthKey({ year, month }: YearMonth): MonthKey {
   return `${pad(year, 4)}-${pad(month)}`;
+}
+
+const MONTH_KEY_PATTERN = /^(\d{4})-(\d{2})$/;
+
+export function parseYearMonthKey(key: string): YearMonth | null {
+  const match = MONTH_KEY_PATTERN.exec(key);
+  if (match === null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  return month >= 1 && month <= 12 ? { year, month } : null;
+}
+
+/** `b`, `a`'dan kaç ay sonra (negatif olabilir). */
+export function monthsBetween(a: YearMonth, b: YearMonth): number {
+  return b.year * 12 + b.month - (a.year * 12 + a.month);
 }
 
 // ---------------------------------------------------------------------------
@@ -292,9 +338,9 @@ export function validatePaymentInput(input: PaymentInput): PaymentValidationErro
     errors.amount = 'Tutar çok yüksek.';
   }
 
-  if (!isValidIsoDate(input.dueDate)) errors.dueDate = 'Bir tarih seç.';
+  if (!isValidIsoDate(input.firstDueDate)) errors.firstDueDate = 'Bir tarih seç.';
   if (!isPaymentCategory(input.category)) errors.category = 'Bir kategori seç.';
-  if (!isPaymentStatus(input.status)) errors.status = 'Bir durum seç.';
+  if (!isRepeatMonths(input.repeatMonths)) errors.repeatMonths = 'Bir tekrar seç.';
 
   return errors;
 }
@@ -307,94 +353,168 @@ function normalizeInput(input: PaymentInput): PaymentInput {
   const normalized: PaymentInput = {
     name: input.name.trim().replace(/\s+/g, ' '),
     amount: input.amount,
-    dueDate: input.dueDate,
     category: input.category,
-    status: input.status,
+    firstDueDate: input.firstDueDate,
+    repeatMonths: input.repeatMonths,
   };
   const errors = validatePaymentInput(normalized);
   if (hasValidationErrors(errors)) throw new PaymentValidationError(errors);
   return normalized;
 }
 
-export function createPayment(input: PaymentInput, { id, now }: PaymentCreationContext): Payment {
-  const valid = normalizeInput(input);
-  const timestamp = now.toISOString();
-  return {
-    id,
-    ...valid,
-    paidAt: valid.status === 'PAID' ? timestamp : null,
-    createdAt: timestamp,
-    updatedAt: timestamp,
-  };
+/** Ödemenin ilk ayından itibaren kaçıncı ayda olunduğu; aralık dışındaysa `null` (0'dan başlar). */
+function getMonthOffset(payment: Pick<Payment, 'firstDueDate' | 'repeatMonths'>, month: YearMonth): number | null {
+  const start = getYearMonth(payment.firstDueDate);
+  if (start === null) return null;
+  const offset = monthsBetween(start, month);
+  if (offset < 0) return null;
+  if (payment.repeatMonths !== null && offset >= payment.repeatMonths) return null;
+  return offset;
 }
 
-export function applyPaymentChanges(payment: Payment, changes: PaymentChanges, now: Date): Payment {
+/** Aralık dışına düşen ödendi kayıtlarını atar (ör. tekrar sayısı azaltıldığında). */
+function prunePaidMonths(
+  paidMonths: Readonly<Record<MonthKey, IsoDateTime>>,
+  plan: Pick<Payment, 'firstDueDate' | 'repeatMonths'>,
+): Readonly<Record<MonthKey, IsoDateTime>> {
+  const kept: Record<MonthKey, IsoDateTime> = {};
+  for (const [key, paidAt] of Object.entries(paidMonths)) {
+    const month = parseYearMonthKey(key);
+    if (month !== null && getMonthOffset(plan, month) !== null) kept[key] = paidAt;
+  }
+  return kept;
+}
+
+function withPaidMonth(payment: Payment, { month, paid }: PaidMonthChange, timestamp: IsoDateTime): Payment {
+  if (getMonthOffset(payment, month) === null) return payment;
+  const key = toYearMonthKey(month);
+  const paidMonths: Record<MonthKey, IsoDateTime> = { ...payment.paidMonths };
+  if (paid) paidMonths[key] = payment.paidMonths[key] ?? timestamp;
+  else delete paidMonths[key];
+  return { ...payment, paidMonths };
+}
+
+export function createPayment(
+  input: PaymentInput,
+  { id, now }: PaymentCreationContext,
+  paid?: PaidMonthChange,
+): Payment {
+  const valid = normalizeInput(input);
+  const timestamp = now.toISOString();
+  const payment: Payment = { id, ...valid, paidMonths: {}, createdAt: timestamp, updatedAt: timestamp };
+  return paid === undefined ? payment : withPaidMonth(payment, paid, timestamp);
+}
+
+export function applyPaymentChanges(
+  payment: Payment,
+  changes: PaymentChanges,
+  now: Date,
+  paid?: PaidMonthChange,
+): Payment {
   const valid = normalizeInput({
     name: changes.name ?? payment.name,
     amount: changes.amount ?? payment.amount,
-    dueDate: changes.dueDate ?? payment.dueDate,
     category: changes.category ?? payment.category,
-    status: changes.status ?? payment.status,
+    firstDueDate: changes.firstDueDate ?? payment.firstDueDate,
+    // `null` (her ay) geçerli bir değer olduğundan `??` kullanılamaz.
+    repeatMonths: changes.repeatMonths !== undefined ? changes.repeatMonths : payment.repeatMonths,
   });
   const timestamp = now.toISOString();
-  const paidAt =
-    valid.status === 'PAID' ? (payment.status === 'PAID' ? payment.paidAt ?? timestamp : timestamp) : null;
-
-  return { ...payment, ...valid, paidAt, updatedAt: timestamp };
-}
-
-export function getToggledStatus(status: PaymentStatus): PaymentStatus {
-  return status === 'PAID' ? 'PENDING' : 'PAID';
+  const updated: Payment = {
+    ...payment,
+    ...valid,
+    paidMonths: prunePaidMonths(payment.paidMonths, valid),
+    updatedAt: timestamp,
+  };
+  return paid === undefined ? updated : withPaidMonth(updated, paid, timestamp);
 }
 
 // ---------------------------------------------------------------------------
-// Queries
+// Aylık örnekler
 // ---------------------------------------------------------------------------
 
-export function isPaymentInMonth(payment: Payment, month: YearMonth): boolean {
-  return payment.dueDate.startsWith(`${toYearMonthKey(month)}-`);
+/** İlk tarihin gününü verilen aya taşır; ayın son gününü aşarsa son güne sabitler (31 → 28 Şubat). */
+export function getDueDateInMonth(firstDueDate: IsoDate, month: YearMonth): IsoDate | null {
+  const date = parseIsoDate(firstDueDate);
+  if (date === null) return null;
+  const day = Math.min(date.getDate(), daysInMonth(month));
+  return `${pad(month.year, 4)}-${pad(month.month)}-${pad(day)}`;
 }
 
-export function isPaymentOverdue(payment: Payment, today: IsoDate): boolean {
-  return payment.status === 'PENDING' && payment.dueDate < today;
+/** Tekrarın son ayı; süresizse `null`. */
+export function getLastMonth(payment: Pick<Payment, 'firstDueDate' | 'repeatMonths'>): YearMonth | null {
+  const start = getYearMonth(payment.firstDueDate);
+  if (start === null || payment.repeatMonths === null) return null;
+  return shiftYearMonth(start, payment.repeatMonths - 1);
 }
 
-export function comparePayments(a: Payment, b: Payment): number {
+export function getOccurrence(payment: Payment, month: YearMonth): PaymentOccurrence | null {
+  const offset = getMonthOffset(payment, month);
+  const dueDate = offset === null ? null : getDueDateInMonth(payment.firstDueDate, month);
+  if (offset === null || dueDate === null) return null;
+  const key = toYearMonthKey(month);
+  const paidAt = payment.paidMonths[key] ?? null;
+  return {
+    key: `${payment.id}@${key}`,
+    payment,
+    month,
+    dueDate,
+    status: paidAt === null ? 'PENDING' : 'PAID',
+    paidAt,
+    index: offset + 1,
+    total: payment.repeatMonths,
+  };
+}
+
+export function getOccurrencesInMonth(
+  payments: ReadonlyArray<Payment>,
+  month: YearMonth,
+): ReadonlyArray<PaymentOccurrence> {
+  const occurrences: PaymentOccurrence[] = [];
+  for (const payment of payments) {
+    const occurrence = getOccurrence(payment, month);
+    if (occurrence !== null) occurrences.push(occurrence);
+  }
+  return occurrences.sort(compareOccurrences);
+}
+
+export function isOccurrenceOverdue(occurrence: PaymentOccurrence, today: IsoDate): boolean {
+  return occurrence.status === 'PENDING' && occurrence.dueDate < today;
+}
+
+/** Bekleyenler önce, sonra tarihe ve ada göre. */
+export function compareOccurrences(a: PaymentOccurrence, b: PaymentOccurrence): number {
   if (a.status !== b.status) return a.status === 'PENDING' ? -1 : 1;
   if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
-  return a.name.localeCompare(b.name, 'tr');
+  return a.payment.name.localeCompare(b.payment.name, 'tr');
 }
 
-export function filterPayments(
-  payments: ReadonlyArray<Payment>,
-  { month, status }: PaymentFilter,
-): ReadonlyArray<Payment> {
-  return payments
-    .filter((payment) => isPaymentInMonth(payment, month) && (status === 'ALL' || payment.status === status))
-    .sort(comparePayments);
+export function filterOccurrences(
+  occurrences: ReadonlyArray<PaymentOccurrence>,
+  status: PaymentStatusFilter,
+): ReadonlyArray<PaymentOccurrence> {
+  return status === 'ALL' ? occurrences : occurrences.filter((occurrence) => occurrence.status === status);
 }
 
 export function calculateMonthlySummary(
-  payments: ReadonlyArray<Payment>,
+  occurrences: ReadonlyArray<PaymentOccurrence>,
   month: YearMonth,
   today: IsoDate,
 ): MonthlySummary {
   let totalAmount = 0;
   let paidAmount = 0;
   let overdueAmount = 0;
-  let totalCount = 0;
   let paidCount = 0;
   let overdueCount = 0;
 
-  for (const payment of payments) {
-    if (!isPaymentInMonth(payment, month)) continue;
-    totalAmount += payment.amount;
-    totalCount += 1;
-    if (payment.status === 'PAID') {
-      paidAmount += payment.amount;
+  for (const occurrence of occurrences) {
+    const { amount } = occurrence.payment;
+    totalAmount += amount;
+    if (occurrence.status === 'PAID') {
+      paidAmount += amount;
       paidCount += 1;
-    } else if (isPaymentOverdue(payment, today)) {
-      overdueAmount += payment.amount;
+    } else if (isOccurrenceOverdue(occurrence, today)) {
+      overdueAmount += amount;
       overdueCount += 1;
     }
   }
@@ -405,9 +525,9 @@ export function calculateMonthlySummary(
     paidAmount,
     remainingAmount: totalAmount - paidAmount,
     overdueAmount,
-    totalCount,
+    totalCount: occurrences.length,
     paidCount,
-    pendingCount: totalCount - paidCount,
+    pendingCount: occurrences.length - paidCount,
     overdueCount,
   };
 }

@@ -7,6 +7,8 @@ export interface ReminderPermissionState {
 }
 
 export interface ReminderNotification {
+  /** Ödeme ve ay bazında benzersiz kimlik. */
+  readonly id: string;
   readonly paymentId: string;
   readonly dueDate: string;
   readonly triggerAt: Date;

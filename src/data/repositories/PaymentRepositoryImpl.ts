@@ -4,23 +4,29 @@ import {
   PaymentValidationError,
   applyPaymentChanges,
   createPayment,
+  getYearMonth,
   hasValidationErrors,
   isPaymentCategory,
   isPaymentStatus,
+  isRepeatMonths,
   isValidIsoDate,
+  parseYearMonthKey,
+  toYearMonthKey,
   validatePaymentInput,
   type IsoDate,
   type IsoDateTime,
   type MinorUnits,
+  type MonthKey,
+  type PaidMonthChange,
   type Payment,
   type PaymentCategory,
   type PaymentChanges,
   type PaymentInput,
-  type PaymentStatus,
+  type RepeatMonths,
 } from '../../domain/entities/Payment';
 import { PersistenceError } from '../../domain/errors';
 import { PaymentNotFoundError, type IPaymentRepository } from '../../domain/repositories/IPaymentRepository';
-import { isRecord, isUnknownArray, parseJson } from '../storage/json';
+import { isRecord, isUnknownArray, parseJson, type JsonRecord } from '../storage/json';
 import type { EnumerableKeyValueStorage } from '../storage/KeyValueStorage';
 
 export interface PaymentRepositoryOptions {
@@ -30,26 +36,28 @@ export interface PaymentRepositoryOptions {
   readonly now?: () => Date;
 }
 
-interface PaymentRecordV1 {
+interface PaymentRecordV2 {
   readonly id: string;
   readonly name: string;
   readonly amount: MinorUnits;
-  readonly dueDate: IsoDate;
   readonly category: PaymentCategory;
-  readonly status: PaymentStatus;
-  readonly paidAt: IsoDateTime | null;
+  readonly firstDueDate: IsoDate;
+  readonly repeatMonths: RepeatMonths;
+  readonly paidMonths: Readonly<Record<MonthKey, IsoDateTime>>;
   readonly createdAt: IsoDateTime;
   readonly updatedAt: IsoDateTime;
 }
 
-interface PaymentStoreV1 {
+interface PaymentStoreV2 {
   readonly version: typeof STORE_VERSION;
-  readonly payments: ReadonlyArray<PaymentRecordV1>;
+  readonly payments: ReadonlyArray<PaymentRecordV2>;
 }
 
 interface DeserializeResult {
   readonly payments: ReadonlyArray<Payment>;
   readonly isIntact: boolean;
+  /** Eski sürümden çevrildi; yeni biçimde yeniden yazılmalı. */
+  readonly isMigrated: boolean;
 }
 
 interface Mutation<T> {
@@ -57,7 +65,7 @@ interface Mutation<T> {
   readonly result: T;
 }
 
-const STORE_VERSION = 1;
+const STORE_VERSION = 2;
 const DEFAULT_STORAGE_KEY = '@odemetakip/payments';
 const BACKUP_KEY_SEGMENT = ':backup:';
 const MAX_ID_ATTEMPTS = 5;
@@ -71,43 +79,70 @@ function isIsoDateTime(value: unknown): value is IsoDateTime {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value));
 }
 
-function isPaymentRecord(value: unknown): value is PaymentRecordV1 {
+function hasCommonFields(value: JsonRecord): boolean {
   return (
-    isRecord(value) &&
     typeof value.id === 'string' &&
     value.id.length > 0 &&
     typeof value.name === 'string' &&
     typeof value.amount === 'number' &&
     Number.isSafeInteger(value.amount) &&
-    isValidIsoDate(value.dueDate) &&
     isPaymentCategory(value.category) &&
-    isPaymentStatus(value.status) &&
-    (value.paidAt === null || isIsoDateTime(value.paidAt)) &&
     isIsoDateTime(value.createdAt) &&
     isIsoDateTime(value.updatedAt)
   );
 }
 
-const toEntity = (record: PaymentRecordV1): Payment => ({
+function isPaidMonths(value: unknown): value is Readonly<Record<MonthKey, IsoDateTime>> {
+  return (
+    isRecord(value) &&
+    Object.entries(value).every(([key, paidAt]) => parseYearMonthKey(key) !== null && isIsoDateTime(paidAt))
+  );
+}
+
+function isPaymentRecordV2(value: unknown): value is PaymentRecordV2 {
+  return (
+    isRecord(value) &&
+    hasCommonFields(value) &&
+    isValidIsoDate(value.firstDueDate) &&
+    isRepeatMonths(value.repeatMonths) &&
+    isPaidMonths(value.paidMonths)
+  );
+}
+
+/** Sürüm 1: her kayıt tek bir aya ait, durum kaydın kendisinde. */
+function migrateRecordV1(value: unknown): PaymentRecordV2 | null {
+  if (!isRecord(value) || !hasCommonFields(value)) return null;
+  const { id, name, amount, category, dueDate, status, paidAt, createdAt, updatedAt } = value;
+  if (!isValidIsoDate(dueDate) || !isPaymentStatus(status)) return null;
+  if (typeof id !== 'string' || typeof name !== 'string' || typeof amount !== 'number') return null;
+  if (!isPaymentCategory(category) || !isIsoDateTime(createdAt) || !isIsoDateTime(updatedAt)) return null;
+
+  const month = getYearMonth(dueDate);
+  const paidMonths: Record<MonthKey, IsoDateTime> = {};
+  if (status === 'PAID' && month !== null) paidMonths[toYearMonthKey(month)] = isIsoDateTime(paidAt) ? paidAt : updatedAt;
+  return { id, name, amount, category, firstDueDate: dueDate, repeatMonths: 1, paidMonths, createdAt, updatedAt };
+}
+
+const toEntity = (record: PaymentRecordV2): Payment => ({
   id: record.id,
   name: record.name,
   amount: record.amount,
-  dueDate: record.dueDate,
   category: record.category,
-  status: record.status,
-  paidAt: record.paidAt,
+  firstDueDate: record.firstDueDate,
+  repeatMonths: record.repeatMonths,
+  paidMonths: { ...record.paidMonths },
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,
 });
 
-const toRecord = (payment: Payment): PaymentRecordV1 => ({
+const toRecord = (payment: Payment): PaymentRecordV2 => ({
   id: payment.id,
   name: payment.name,
   amount: payment.amount,
-  dueDate: payment.dueDate,
   category: payment.category,
-  status: payment.status,
-  paidAt: payment.paidAt,
+  firstDueDate: payment.firstDueDate,
+  repeatMonths: payment.repeatMonths,
+  paidMonths: { ...payment.paidMonths },
   createdAt: payment.createdAt,
   updatedAt: payment.updatedAt,
 });
@@ -138,23 +173,27 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
     return payments.find((payment) => payment.id === id) ?? null;
   }
 
-  create(input: PaymentInput): Promise<Payment> {
+  create(input: PaymentInput, paid?: PaidMonthChange): Promise<Payment> {
     return this.mutate((payments) => {
-      const payment = createPayment(input, { id: this.nextUniqueId(payments), now: this.now() });
+      const payment = createPayment(input, { id: this.nextUniqueId(payments), now: this.now() }, paid);
       return { next: [...payments, payment], result: payment };
     });
   }
 
-  update(id: string, changes: PaymentChanges): Promise<Payment> {
+  update(id: string, changes: PaymentChanges, paid?: PaidMonthChange): Promise<Payment> {
     return this.mutate((payments) => {
       const current = payments.find((payment) => payment.id === id);
       if (current === undefined) throw new PaymentNotFoundError(id);
-      const updated = applyPaymentChanges(current, changes, this.now());
+      const updated = applyPaymentChanges(current, changes, this.now(), paid);
       return {
         next: payments.map((payment) => (payment.id === id ? updated : payment)),
         result: updated,
       };
     });
+  }
+
+  setPaidMonth(id: string, change: PaidMonthChange): Promise<Payment> {
+    return this.update(id, {}, change);
   }
 
   restore(payments: ReadonlyArray<Payment>): Promise<ReadonlyArray<Payment>> {
@@ -244,28 +283,34 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
 
     if (raw === null) return [];
 
-    const { payments, isIntact } = this.deserialize(raw);
-    if (!isIntact) await this.recoverFromCorruption(raw, payments);
+    const { payments, isIntact, isMigrated } = this.deserialize(raw);
+    if (!isIntact || isMigrated) await this.backupAndRewrite(raw, payments);
     return payments;
   }
 
   private deserialize(raw: string): DeserializeResult {
     const data = parseJson(raw);
-    const items = isRecord(data) && data.version === STORE_VERSION ? data.payments : undefined;
-    if (!isUnknownArray(items)) return { payments: [], isIntact: false };
+    const version = isRecord(data) ? data.version : undefined;
+    const items = isRecord(data) ? data.payments : undefined;
+    const isMigrated = version === 1;
+    if ((version !== STORE_VERSION && !isMigrated) || !isUnknownArray(items)) {
+      return { payments: [], isIntact: false, isMigrated: false };
+    }
 
     const seen = new Set<string>();
     const payments: Payment[] = [];
     for (const item of items) {
-      if (!isPaymentRecord(item) || seen.has(item.id)) continue;
-      seen.add(item.id);
-      payments.push(toEntity(item));
+      const record = isMigrated ? migrateRecordV1(item) : isPaymentRecordV2(item) ? item : null;
+      if (record === null || seen.has(record.id)) continue;
+      seen.add(record.id);
+      payments.push(toEntity(record));
     }
 
-    return { payments, isIntact: payments.length === items.length };
+    return { payments, isIntact: payments.length === items.length, isMigrated };
   }
 
-  private async recoverFromCorruption(raw: string, recovered: ReadonlyArray<Payment>): Promise<void> {
+  /** Okunamayan ya da eski sürümdeki ham veriyi yedekleyip yeni biçimde yazar. */
+  private async backupAndRewrite(raw: string, recovered: ReadonlyArray<Payment>): Promise<void> {
     try {
       await this.storage.setItem(`${this.storageKey}${BACKUP_KEY_SEGMENT}${this.now().getTime()}`, raw);
       await this.persist(recovered);
@@ -275,7 +320,7 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
   }
 
   private async persist(payments: ReadonlyArray<Payment>): Promise<void> {
-    const store: PaymentStoreV1 = { version: STORE_VERSION, payments: payments.map(toRecord) };
+    const store: PaymentStoreV2 = { version: STORE_VERSION, payments: payments.map(toRecord) };
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(store));
     } catch (error) {

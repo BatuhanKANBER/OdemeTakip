@@ -6,6 +6,7 @@ import { ExpoReminderScheduler } from './src/data/notifications/ExpoReminderSche
 import { AppearanceRepositoryImpl } from './src/data/repositories/AppearanceRepositoryImpl';
 import { ReminderSettingsRepositoryImpl } from './src/data/repositories/ReminderSettingsRepositoryImpl';
 import { SalaryRepositoryImpl } from './src/data/repositories/SalaryRepositoryImpl';
+import { ErrorBoundary } from './src/presentation/components/ErrorBoundary';
 import { DialogProvider } from './src/presentation/context/DialogContext';
 import { PaymentProvider } from './src/presentation/context/PaymentContext';
 import { ReminderProvider } from './src/presentation/context/ReminderContext';
@@ -24,17 +25,19 @@ export default function App(): React.JSX.Element {
   return (
     <SafeAreaProvider>
       <ThemeProvider repository={appearanceRepository}>
-        <DialogProvider>
-          <SnackbarProvider>
-            <PaymentProvider repository={paymentRepository}>
-              <SalaryProvider repository={salaryRepository}>
-                <ReminderProvider settingsRepository={reminderSettingsRepository} scheduler={reminderScheduler}>
-                  <HomeScreen />
-                </ReminderProvider>
-              </SalaryProvider>
-            </PaymentProvider>
-          </SnackbarProvider>
-        </DialogProvider>
+        <ErrorBoundary>
+          <DialogProvider>
+            <SnackbarProvider>
+              <PaymentProvider repository={paymentRepository}>
+                <SalaryProvider repository={salaryRepository}>
+                  <ReminderProvider settingsRepository={reminderSettingsRepository} scheduler={reminderScheduler}>
+                    <HomeScreen />
+                  </ReminderProvider>
+                </SalaryProvider>
+              </PaymentProvider>
+            </SnackbarProvider>
+          </DialogProvider>
+        </ErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>
   );

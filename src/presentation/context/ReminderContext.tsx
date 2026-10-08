@@ -42,10 +42,12 @@ const INITIAL_PERMISSION: ReminderPermissionState = { status: 'undetermined', ca
 const ReminderContext = createContext<ReminderContextValue | null>(null);
 ReminderContext.displayName = 'ReminderContext';
 
-function toNotification({ payment, triggerAt }: PlannedReminder): ReminderNotification {
+function toNotification({ occurrence, triggerAt }: PlannedReminder): ReminderNotification {
+  const { payment } = occurrence;
   return {
+    id: occurrence.key,
     paymentId: payment.id,
-    dueDate: payment.dueDate,
+    dueDate: occurrence.dueDate,
     triggerAt,
     title: `Yarın son gün: ${payment.name}`,
     body: `${formatMoney(payment.amount)} · ${PAYMENT_CATEGORY_LABELS[payment.category]}`,

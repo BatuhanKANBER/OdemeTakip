@@ -12,15 +12,15 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar';
 
 import {
-  filterPayments,
   formatMoney,
   getCurrentYearMonth,
   getYearMonth,
-  isPaymentOverdue,
+  getOccurrence,
+  isOccurrenceOverdue,
   isSameYearMonth,
   type IsoDate,
   type MinorUnits,
-  type Payment,
+  type PaymentOccurrence,
   type PaymentStatusFilter,
 } from '../../domain/entities/Payment';
 import { BrandLogo } from '../components/BrandLogo';
@@ -55,13 +55,14 @@ interface SectionMeta {
   readonly total: MinorUnits;
 }
 
-type PaymentSection = SectionListData<Payment, SectionMeta>;
+type PaymentSection = SectionListData<PaymentOccurrence, SectionMeta>;
 
 type Overlay = { readonly kind: 'none' } | { readonly kind: 'settings' } | { readonly kind: 'salary' };
 
 interface FormState {
   readonly visible: boolean;
-  readonly payment: Payment | null;
+  /** Düzenlenen ayın örneği; yeni ödemede `null`. */
+  readonly occurrence: PaymentOccurrence | null;
 }
 
 const SECTION_META: Readonly<Record<SectionKey, Omit<SectionMeta, 'total'>>> = {
@@ -81,38 +82,41 @@ const EMPTY_STATES: Readonly<Record<PaymentStatusFilter, EmptyStateProps>> = {
 const FAB_HEIGHT = 56;
 const FAB_MARGIN = 20;
 
-function buildSections(payments: ReadonlyArray<Payment>, today: IsoDate): ReadonlyArray<PaymentSection> {
-  const groups: Record<SectionKey, Payment[]> = { overdue: [], upcoming: [], paid: [] };
-  for (const payment of payments) {
-    if (payment.status === 'PAID') groups.paid.push(payment);
-    else if (isPaymentOverdue(payment, today)) groups.overdue.push(payment);
-    else groups.upcoming.push(payment);
+function buildSections(
+  occurrences: ReadonlyArray<PaymentOccurrence>,
+  today: IsoDate,
+): ReadonlyArray<PaymentSection> {
+  const groups: Record<SectionKey, PaymentOccurrence[]> = { overdue: [], upcoming: [], paid: [] };
+  for (const occurrence of occurrences) {
+    if (occurrence.status === 'PAID') groups.paid.push(occurrence);
+    else if (isOccurrenceOverdue(occurrence, today)) groups.overdue.push(occurrence);
+    else groups.upcoming.push(occurrence);
   }
 
   return SECTION_ORDER.filter((key) => groups[key].length > 0).map((key) => ({
     ...SECTION_META[key],
-    total: groups[key].reduce((sum, payment) => sum + payment.amount, 0),
+    total: groups[key].reduce((sum, occurrence) => sum + occurrence.payment.amount, 0),
     data: groups[key],
   }));
 }
 
-const keyExtractor = (payment: Payment): string => payment.id;
+const keyExtractor = (occurrence: PaymentOccurrence): string => occurrence.key;
 
 export function HomeScreen(): React.JSX.Element {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const insets = useSafeAreaInsets();
 
-  const { payments, visiblePayments, summary, selectedMonth, statusFilter, loadStatus, loadError, today } =
+  const { occurrences, visibleOccurrences, summary, selectedMonth, statusFilter, loadStatus, loadError, today } =
     usePaymentState();
-  const { reload, shiftMonth, selectMonth, setStatusFilter, togglePaymentStatus } = usePaymentActions();
+  const { reload, shiftMonth, selectMonth, setStatusFilter, togglePaid } = usePaymentActions();
   const { salary, status: salaryStatus } = useSalary();
   const { showError } = useDialog();
   const snackbar = useSnackbar();
   const removePayments = usePaymentRemoval();
   const promptReminders = useReminderPrompt();
 
-  const [form, setForm] = useState<FormState>({ visible: false, payment: null });
+  const [form, setForm] = useState<FormState>({ visible: false, occurrence: null });
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' });
   const togglingIdsRef = useRef<Set<string>>(new Set());
 
@@ -121,15 +125,15 @@ export function HomeScreen(): React.JSX.Element {
   useSnackbarOffset(showFab && !isOverlayOpen ? FAB_HEIGHT + FAB_MARGIN : 0);
 
   const currentMonth = useMemo(() => getYearMonth(today) ?? getCurrentYearMonth(), [today]);
-  const sections = useMemo(() => buildSections(visiblePayments, today), [visiblePayments, today]);
+  const sections = useMemo(() => buildSections(visibleOccurrences, today), [visibleOccurrences, today]);
   const salaryAmount = salary?.monthlyAmount ?? null;
 
   const upcoming = useMemo<UpcomingHint | null>(() => {
-    const next = filterPayments(payments, { month: selectedMonth, status: 'PENDING' }).find(
-      (payment) => !isPaymentOverdue(payment, today),
+    const next = occurrences.find(
+      (occurrence) => occurrence.status === 'PENDING' && !isOccurrenceOverdue(occurrence, today),
     );
-    return next === undefined ? null : { name: next.name, dueLabel: describeDue(next, today).label };
-  }, [payments, selectedMonth, today]);
+    return next === undefined ? null : { name: next.payment.name, dueLabel: describeDue(next, today).label };
+  }, [occurrences, today]);
 
   const filterOptions = useMemo<ReadonlyArray<SegmentOption<PaymentStatusFilter>>>(
     () => [
@@ -147,9 +151,9 @@ export function HomeScreen(): React.JSX.Element {
   const goToCurrentMonth = useCallback(() => selectMonth(currentMonth), [selectMonth, currentMonth]);
 
   const openForm = useCallback(
-    (payment: Payment | null) => {
+    (occurrence: PaymentOccurrence | null) => {
       snackbar.dismiss();
-      setForm({ visible: true, payment });
+      setForm({ visible: true, occurrence });
     },
     [snackbar],
   );
@@ -173,32 +177,36 @@ export function HomeScreen(): React.JSX.Element {
   // --- Ödeme işlemleri --------------------------------------------------------
 
   const handleToggleStatus = useCallback(
-    (payment: Payment) => {
+    (occurrence: PaymentOccurrence) => {
       const togglingIds = togglingIdsRef.current;
-      if (togglingIds.has(payment.id)) return;
-      togglingIds.add(payment.id);
+      if (togglingIds.has(occurrence.key)) return;
+      togglingIds.add(occurrence.key);
 
-      void togglePaymentStatus(payment)
+      void togglePaid(occurrence)
         .then((updated) => {
-          snackbar.show(`“${updated.name}” ${updated.status === 'PAID' ? 'ödendi' : 'bekliyor'}`, {
+          if (updated === null) return;
+          snackbar.show(`“${updated.payment.name}” ${updated.status === 'PAID' ? 'ödendi' : 'bekliyor'}`, {
             label: 'Geri Al',
             onPress: () => {
-              togglePaymentStatus(updated).catch((error: unknown) => showError('Geri alınamadı', error));
+              togglePaid(updated).catch((error: unknown) => showError('Geri alınamadı', error));
             },
           });
         })
         .catch((error: unknown) => showError('İşlem yapılamadı', error))
-        .finally(() => togglingIds.delete(payment.id));
+        .finally(() => togglingIds.delete(occurrence.key));
     },
-    [togglePaymentStatus, snackbar, showError],
+    [togglePaid, snackbar, showError],
   );
 
   const confirmDelete = useCallback(
-    (payment: Payment) => {
+    ({ payment }: PaymentOccurrence) => {
+      const isRecurring = payment.repeatMonths !== 1;
       void removePayments({
         payments: [payment],
-        title: 'Ödeme silinsin mi?',
-        message: `“${payment.name}” silinecek. Bildirimden geri alabilirsin.`,
+        title: isRecurring ? 'Tekrarlayan ödeme silinsin mi?' : 'Ödeme silinsin mi?',
+        message: isRecurring
+          ? `“${payment.name}” tüm aylardan silinecek. Bildirimden geri alabilirsin.`
+          : `“${payment.name}” silinecek. Bildirimden geri alabilirsin.`,
         successText: `“${payment.name}” silindi`,
         onConfirmed: closeForm,
       });
@@ -209,11 +217,12 @@ export function HomeScreen(): React.JSX.Element {
   const handleSaved = useCallback(
     ({ payment, mode }: PaymentSaveResult) => {
       if (mode === 'created') void promptReminders();
-      const month = getYearMonth(payment.dueDate);
-      if (month !== null && !isSameYearMonth(month, selectedMonth)) {
-        snackbar.show(`${formatMonthLabel(month)} ayına kaydedildi`, {
+      const startMonth = getYearMonth(payment.firstDueDate);
+      // Seçili ayda görünmüyorsa kullanıcıya nereye kaydedildiğini göster.
+      if (startMonth !== null && getOccurrence(payment, selectedMonth) === null) {
+        snackbar.show(`${formatMonthLabel(startMonth)} ayına kaydedildi`, {
           label: 'Göster',
-          onPress: () => selectMonth(month),
+          onPress: () => selectMonth(startMonth),
         });
         return;
       }
@@ -229,9 +238,9 @@ export function HomeScreen(): React.JSX.Element {
   // --- Görünüm ----------------------------------------------------------------
 
   const renderItem = useCallback(
-    ({ item }: SectionListRenderItemInfo<Payment, SectionMeta>) => (
+    ({ item }: SectionListRenderItemInfo<PaymentOccurrence, SectionMeta>) => (
       <PaymentListItem
-        payment={item}
+        occurrence={item}
         today={today}
         salaryAmount={salaryAmount}
         onPress={openForm}
@@ -274,7 +283,7 @@ export function HomeScreen(): React.JSX.Element {
     );
   } else {
     content = (
-      <SectionList<Payment, SectionMeta>
+      <SectionList<PaymentOccurrence, SectionMeta>
         sections={sections}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
@@ -351,7 +360,7 @@ export function HomeScreen(): React.JSX.Element {
 
       <AddEditPaymentModal
         visible={form.visible}
-        payment={form.payment}
+        occurrence={form.occurrence}
         defaultMonth={selectedMonth}
         onClose={closeForm}
         onSaved={handleSaved}

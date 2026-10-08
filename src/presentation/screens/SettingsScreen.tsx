@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker, {
   DateTimePickerAndroid,
@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { THEME_MODES } from '../../domain/entities/Appearance';
-import { filterPayments, formatMoney } from '../../domain/entities/Payment';
+import { formatMoney } from '../../domain/entities/Payment';
 import { AccentPicker } from '../components/AccentPicker';
 import { BrandLogo } from '../components/BrandLogo';
 import { SettingsRow, SettingsSection } from '../components/SettingsList';
@@ -24,7 +24,7 @@ import { usePaymentRemoval } from '../hooks/usePaymentRemoval';
 import { THEME_MODE_META } from '../theme/appearanceMeta';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import { formatClock, formatMonthLabel } from '../utils/format';
+import { formatClock } from '../utils/format';
 import { SalaryModal } from './SalaryModal';
 
 export interface SettingsScreenProps {
@@ -46,7 +46,7 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
   const { theme, mode, accent, setMode, setAccent } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { salary } = useSalary();
-  const { payments, selectedMonth, summary } = usePaymentState();
+  const { payments, summary } = usePaymentState();
   const { confirm, showError } = useDialog();
   const snackbar = useSnackbar();
   const removePayments = usePaymentRemoval();
@@ -55,21 +55,6 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
 
   const [isSalaryModalVisible, setIsSalaryModalVisible] = useState(false);
   const [isIosTimePickerVisible, setIsIosTimePickerVisible] = useState(false);
-
-  const monthLabel = formatMonthLabel(selectedMonth);
-  const monthPayments = useMemo(
-    () => filterPayments(payments, { month: selectedMonth, status: 'ALL' }),
-    [payments, selectedMonth],
-  );
-
-  const deleteMonth = useCallback(() => {
-    void removePayments({
-      payments: monthPayments,
-      title: `${monthLabel} ödemeleri silinsin mi?`,
-      message: `${monthPayments.length} ödeme silinecek. Bildirimden geri alabilirsin.`,
-      successText: `${monthLabel} ödemeleri silindi`,
-    });
-  }, [removePayments, monthPayments, monthLabel]);
 
   const deleteAll = useCallback(() => {
     void removePayments({
@@ -219,15 +204,6 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
           </SettingsSection>
 
           <SettingsSection title="Veri">
-            <SettingsRow
-              icon="calendar-clear-outline"
-              title="Bu ayın ödemelerini sil"
-              subtitle={`${monthLabel} · ${countLabel(monthPayments.length)}`}
-              onPress={deleteMonth}
-              disabled={monthPayments.length === 0}
-              trailing="none"
-              destructive
-            />
             <SettingsRow
               icon="trash-outline"
               title="Tüm ödemeleri sil"

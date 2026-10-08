@@ -12,17 +12,20 @@ import { AppState, type AppStateStatus } from 'react-native';
 
 import {
   calculateMonthlySummary,
-  filterPayments,
+  filterOccurrences,
+  getOccurrence,
+  getOccurrencesInMonth,
   getCurrentYearMonth,
-  getToggledStatus,
   isSameYearMonth,
   shiftYearMonth,
   toIsoDate,
   type IsoDate,
   type MonthlySummary,
   type Payment,
+  type PaidMonthChange,
   type PaymentChanges,
   type PaymentInput,
+  type PaymentOccurrence,
   type PaymentStatusFilter,
   type YearMonth,
 } from '../../domain/entities/Payment';
@@ -42,18 +45,22 @@ export interface PaymentState {
 
 export interface PaymentStateContextValue extends PaymentState {
   readonly today: IsoDate;
-  readonly visiblePayments: ReadonlyArray<Payment>;
+  /** Seçili aydaki tüm ödeme örnekleri. */
+  readonly occurrences: ReadonlyArray<PaymentOccurrence>;
+  /** Durum filtresi uygulanmış örnekler. */
+  readonly visibleOccurrences: ReadonlyArray<PaymentOccurrence>;
   readonly summary: MonthlySummary;
 }
 
 export interface PaymentActionsContextValue {
   readonly reload: () => Promise<void>;
-  readonly addPayment: (input: PaymentInput) => Promise<Payment>;
-  readonly updatePayment: (id: string, changes: PaymentChanges) => Promise<Payment>;
+  readonly addPayment: (input: PaymentInput, paid?: PaidMonthChange) => Promise<Payment>;
+  readonly updatePayment: (id: string, changes: PaymentChanges, paid?: PaidMonthChange) => Promise<Payment>;
   readonly deletePayments: (ids: ReadonlyArray<string>) => Promise<void>;
   readonly clearPayments: () => Promise<void>;
   readonly restorePayments: (payments: ReadonlyArray<Payment>) => Promise<ReadonlyArray<Payment>>;
-  readonly togglePaymentStatus: (payment: Payment) => Promise<Payment>;
+  /** Yalnızca o ayın ödendi bilgisini tersine çevirir; güncel örneği döner. */
+  readonly togglePaid: (occurrence: PaymentOccurrence) => Promise<PaymentOccurrence | null>;
   readonly selectMonth: (month: YearMonth) => void;
   readonly shiftMonth: (delta: number) => void;
   readonly setStatusFilter: (filter: PaymentStatusFilter) => void;
@@ -175,8 +182,8 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
   }, [reload]);
 
   const addPayment = useCallback(
-    async (input: PaymentInput): Promise<Payment> => {
-      const payment = await repository.create(input);
+    async (input: PaymentInput, paid?: PaidMonthChange): Promise<Payment> => {
+      const payment = await repository.create(input, paid);
       safeDispatch({ type: 'PAYMENTS_SAVED', payments: [payment] });
       return payment;
     },
@@ -184,9 +191,9 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
   );
 
   const updatePayment = useCallback(
-    async (id: string, changes: PaymentChanges): Promise<Payment> => {
+    async (id: string, changes: PaymentChanges, paid?: PaidMonthChange): Promise<Payment> => {
       try {
-        const payment = await repository.update(id, changes);
+        const payment = await repository.update(id, changes, paid);
         safeDispatch({ type: 'PAYMENTS_SAVED', payments: [payment] });
         return payment;
       } catch (error) {
@@ -219,9 +226,11 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
     [repository, safeDispatch],
   );
 
-  const togglePaymentStatus = useCallback(
-    (payment: Payment): Promise<Payment> =>
-      updatePayment(payment.id, { status: getToggledStatus(payment.status) }),
+  const togglePaid = useCallback(
+    async ({ payment, month, status }: PaymentOccurrence): Promise<PaymentOccurrence | null> => {
+      const updated = await updatePayment(payment.id, {}, { month, paid: status !== 'PAID' });
+      return getOccurrence(updated, month);
+    },
     [updatePayment],
   );
 
@@ -241,19 +250,24 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
     dispatch({ type: 'VIEW_RESET' });
   }, []);
 
-  const visiblePayments = useMemo(
-    () => filterPayments(state.payments, { month: state.selectedMonth, status: state.statusFilter }),
-    [state.payments, state.selectedMonth, state.statusFilter],
+  const occurrences = useMemo(
+    () => getOccurrencesInMonth(state.payments, state.selectedMonth),
+    [state.payments, state.selectedMonth],
+  );
+
+  const visibleOccurrences = useMemo(
+    () => filterOccurrences(occurrences, state.statusFilter),
+    [occurrences, state.statusFilter],
   );
 
   const summary = useMemo(
-    () => calculateMonthlySummary(state.payments, state.selectedMonth, today),
-    [state.payments, state.selectedMonth, today],
+    () => calculateMonthlySummary(occurrences, state.selectedMonth, today),
+    [occurrences, state.selectedMonth, today],
   );
 
   const stateValue = useMemo<PaymentStateContextValue>(
-    () => ({ ...state, today, visiblePayments, summary }),
-    [state, today, visiblePayments, summary],
+    () => ({ ...state, today, occurrences, visibleOccurrences, summary }),
+    [state, today, occurrences, visibleOccurrences, summary],
   );
 
   const actionsValue = useMemo<PaymentActionsContextValue>(
@@ -264,7 +278,7 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
       deletePayments,
       clearPayments,
       restorePayments,
-      togglePaymentStatus,
+      togglePaid,
       selectMonth,
       shiftMonth,
       setStatusFilter,
@@ -277,7 +291,7 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
       deletePayments,
       clearPayments,
       restorePayments,
-      togglePaymentStatus,
+      togglePaid,
       selectMonth,
       shiftMonth,
       setStatusFilter,

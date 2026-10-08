@@ -105,9 +105,9 @@ export class ExpoReminderScheduler implements IReminderScheduler {
     );
   }
 
-  private async schedule({ paymentId, dueDate, triggerAt, title, body }: ReminderNotification): Promise<void> {
+  private async schedule({ id, paymentId, dueDate, triggerAt, title, body }: ReminderNotification): Promise<void> {
     await Notifications.scheduleNotificationAsync({
-      identifier: `${IDENTIFIER_PREFIX}${paymentId}`,
+      identifier: `${IDENTIFIER_PREFIX}${id}`,
       content: { title, body, data: { kind: REMINDER_KIND, paymentId, dueDate } },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: triggerAt, channelId: CHANNEL_ID },
     });

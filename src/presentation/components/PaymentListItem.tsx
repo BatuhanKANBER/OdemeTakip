@@ -2,26 +2,38 @@ import React, { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { PAYMENT_CATEGORY_LABELS, formatMoney, type IsoDate, type MinorUnits, type Payment } from '../../domain/entities/Payment';
+import {
+  PAYMENT_CATEGORY_LABELS,
+  formatMoney,
+  type IsoDate,
+  type MinorUnits,
+  type PaymentOccurrence,
+} from '../../domain/entities/Payment';
 import { shareOfSalary } from '../../domain/entities/Salary';
 import { cardStyle, sharedStyles } from '../theme/styles';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { toneColor, type Theme } from '../theme/theme';
-import { describeDue, formatDayMonth, formatPercent, formatPercentPossessive } from '../utils/format';
+import {
+  describeDue,
+  formatDayMonth,
+  formatPercent,
+  formatPercentPossessive,
+  formatRepeatProgress,
+} from '../utils/format';
 import { CategoryIcon } from './CategoryIcon';
 
 export interface PaymentListItemProps {
-  readonly payment: Payment;
+  readonly occurrence: PaymentOccurrence;
   readonly today: IsoDate;
   /** Tanımlıysa ödemenin maaşa oranı gösterilir. */
   readonly salaryAmount: MinorUnits | null;
-  readonly onPress: (payment: Payment) => void;
-  readonly onLongPress: (payment: Payment) => void;
-  readonly onToggleStatus: (payment: Payment) => void;
+  readonly onPress: (occurrence: PaymentOccurrence) => void;
+  readonly onLongPress: (occurrence: PaymentOccurrence) => void;
+  readonly onToggleStatus: (occurrence: PaymentOccurrence) => void;
 }
 
 export const PaymentListItem = memo(function PaymentListItem({
-  payment,
+  occurrence,
   today,
   salaryAmount,
   onPress,
@@ -30,20 +42,23 @@ export const PaymentListItem = memo(function PaymentListItem({
 }: PaymentListItemProps): React.JSX.Element {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const isPaid = payment.status === 'PAID';
-  const due = describeDue(payment, today);
+  const { payment, dueDate } = occurrence;
+  const isPaid = occurrence.status === 'PAID';
+  const due = describeDue(occurrence, today);
+  const repeat = formatRepeatProgress(occurrence);
+  const repeatLabel = repeat === null ? '' : `, tekrar ${repeat === 'Her ay' ? 'her ay' : repeat}`;
   const category = PAYMENT_CATEGORY_LABELS[payment.category];
   const share = salaryAmount === null ? null : shareOfSalary(payment.amount, salaryAmount);
   const shareLabel = share === null ? '' : `, maaşının ${formatPercentPossessive(share)}`;
 
   return (
     <Pressable
-      onPress={() => onPress(payment)}
-      onLongPress={() => onLongPress(payment)}
+      onPress={() => onPress(occurrence)}
+      onLongPress={() => onLongPress(occurrence)}
       android_ripple={{ color: theme.colors.ripple }}
       style={({ pressed }) => [styles.card, pressed && sharedStyles.pressed]}
       accessibilityRole="button"
-      accessibilityLabel={`${payment.name}, ${category}, ${formatMoney(payment.amount)}${shareLabel}, ${due.label}`}
+      accessibilityLabel={`${payment.name}, ${category}, ${formatMoney(payment.amount)}${shareLabel}${repeatLabel}, ${due.label}`}
       accessibilityHint="Düzenlemek için dokun, silmek için basılı tut."
     >
       <CategoryIcon category={payment.category} />
@@ -59,9 +74,17 @@ export const PaymentListItem = memo(function PaymentListItem({
             </View>
           )}
         </View>
-        <Text style={styles.meta} numberOfLines={1}>
-          {formatDayMonth(payment.dueDate)} · {category}
-        </Text>
+        <View style={styles.metaRow}>
+          <Text style={styles.meta} numberOfLines={1}>
+            {formatDayMonth(dueDate)} · {category}
+          </Text>
+          {repeat === null ? null : (
+            <View style={styles.repeat}>
+              <Ionicons name="repeat" size={12} color={theme.colors.primary} />
+              <Text style={styles.repeatText}>{repeat}</Text>
+            </View>
+          )}
+        </View>
       </View>
 
       <View style={styles.trailing}>
@@ -74,7 +97,7 @@ export const PaymentListItem = memo(function PaymentListItem({
       </View>
 
       <Pressable
-        onPress={() => onToggleStatus(payment)}
+        onPress={() => onToggleStatus(occurrence)}
         hitSlop={10}
         style={({ pressed }) => [styles.check, isPaid && styles.checkActive, pressed && sharedStyles.pressed]}
         accessibilityRole="checkbox"
@@ -125,10 +148,26 @@ const createStyles = (theme: Theme) =>
       fontWeight: '700',
       color: theme.colors.textSecondary,
     },
-    meta: {
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
       marginTop: 3,
+    },
+    meta: {
+      flexShrink: 1,
       fontSize: 13,
       color: theme.colors.textSecondary,
+    },
+    repeat: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+    },
+    repeatText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: theme.colors.primary,
     },
     muted: {
       color: theme.colors.textSecondary,
