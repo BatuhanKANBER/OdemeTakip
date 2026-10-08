@@ -1,7 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   SectionList,
   StyleSheet,
   Text,
@@ -11,7 +10,6 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
 import {
   filterPayments,
@@ -26,24 +24,26 @@ import {
   type PaymentStatusFilter,
 } from '../../domain/entities/Payment';
 import { BrandLogo } from '../components/BrandLogo';
-import { EmptyState, type EmptyStateProps } from '../components/EmptyState';
-import { IconButton } from '../components/IconButton';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { PaymentListItem } from '../components/PaymentListItem';
 import { SalaryCard } from '../components/SalaryCard';
-import { SegmentedControl, type SegmentOption } from '../components/SegmentedControl';
-import { Snackbar, type SnackbarMessage } from '../components/Snackbar';
 import { SummaryHero, type UpcomingHint } from '../components/SummaryHero';
+import { Button } from '../components/ui/Button';
+import { EmptyState, type EmptyStateProps } from '../components/ui/EmptyState';
+import { IconButton } from '../components/ui/IconButton';
+import { SegmentedControl, type SegmentOption } from '../components/ui/SegmentedControl';
 import { useDialog } from '../context/DialogContext';
 import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
 import { useSalary } from '../context/SalaryContext';
+import { useSnackbar, useSnackbarOffset } from '../context/SnackbarContext';
+import { usePaymentRemoval } from '../hooks/usePaymentRemoval';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import type { Theme } from '../theme/theme';
+import { toneColor, type Theme, type Tone } from '../theme/theme';
 import { getErrorMessage } from '../utils/errors';
-import { describeDue, formatMonthLabel, formatTodayLabel, type Tone } from '../utils/format';
+import { describeDue, formatMonthLabel, formatWeekdayDate } from '../utils/format';
 import { AddEditPaymentModal, type PaymentSaveResult } from './AddEditPaymentModal';
-import { SalaryModal, type SalarySaveResult } from './SalaryModal';
-import { SettingsScreen, type NotifyAction } from './SettingsScreen';
+import { SalaryModal } from './SalaryModal';
+import { SettingsScreen } from './SettingsScreen';
 
 type SectionKey = 'overdue' | 'upcoming' | 'paid';
 
@@ -56,7 +56,9 @@ interface SectionMeta {
 
 type PaymentSection = SectionListData<Payment, SectionMeta>;
 
-interface ModalState {
+type Overlay = { readonly kind: 'none' } | { readonly kind: 'settings' } | { readonly kind: 'salary' };
+
+interface FormState {
   readonly visible: boolean;
   readonly payment: Payment | null;
 }
@@ -67,22 +69,12 @@ const SECTION_META: Readonly<Record<SectionKey, Omit<SectionMeta, 'total'>>> = {
   paid: { key: 'paid', title: 'Ödenen', tone: 'success' },
 };
 
-const EMPTY_STATES: Readonly<Record<PaymentStatusFilter, Pick<EmptyStateProps, 'icon' | 'title' | 'message'>>> = {
-  ALL: {
-    icon: 'wallet-outline',
-    title: 'Bu ay için ödeme yok',
-    message: 'Faturalarını, kiranı ve taksitlerini “Ödeme Ekle” ile ekleyerek takibe başla.',
-  },
-  PENDING: {
-    icon: 'checkmark-done-outline',
-    title: 'Bekleyen ödeme yok',
-    message: 'Bu ayın tüm ödemeleri tamamlandı. Harika!',
-  },
-  PAID: {
-    icon: 'hourglass-outline',
-    title: 'Henüz ödenen yok',
-    message: 'Ödediğin kalemleri listedeki ✓ düğmesiyle işaretleyebilirsin.',
-  },
+const SECTION_ORDER: ReadonlyArray<SectionKey> = ['overdue', 'upcoming', 'paid'];
+
+const EMPTY_STATES: Readonly<Record<PaymentStatusFilter, EmptyStateProps>> = {
+  ALL: { icon: 'wallet-outline', title: 'Bu ay ödeme yok', message: '“Ödeme Ekle” ile başla.' },
+  PENDING: { icon: 'checkmark-done-outline', title: 'Bekleyen ödeme yok', message: 'Hepsi ödendi.' },
+  PAID: { icon: 'hourglass-outline', title: 'Henüz ödenen yok', message: 'Ödediklerini ✓ ile işaretle.' },
 };
 
 const FAB_HEIGHT = 56;
@@ -96,14 +88,11 @@ function buildSections(payments: ReadonlyArray<Payment>, today: IsoDate): Readon
     else groups.upcoming.push(payment);
   }
 
-  const order: ReadonlyArray<SectionKey> = ['overdue', 'upcoming', 'paid'];
-  return order
-    .filter((key) => groups[key].length > 0)
-    .map((key) => ({
-      ...SECTION_META[key],
-      total: groups[key].reduce((sum, payment) => sum + payment.amount, 0),
-      data: groups[key],
-    }));
+  return SECTION_ORDER.filter((key) => groups[key].length > 0).map((key) => ({
+    ...SECTION_META[key],
+    total: groups[key].reduce((sum, payment) => sum + payment.amount, 0),
+    data: groups[key],
+  }));
 }
 
 const keyExtractor = (payment: Payment): string => payment.id;
@@ -115,29 +104,23 @@ export function HomeScreen(): React.JSX.Element {
 
   const { payments, visiblePayments, summary, selectedMonth, statusFilter, loadStatus, loadError, today } =
     usePaymentState();
-  const {
-    reload,
-    shiftMonth,
-    selectMonth,
-    setStatusFilter,
-    deletePayment,
-    restorePayments,
-    togglePaymentStatus,
-  } = usePaymentActions();
+  const { reload, shiftMonth, selectMonth, setStatusFilter, togglePaymentStatus } = usePaymentActions();
   const { salary, status: salaryStatus } = useSalary();
-  const salaryAmount = salary?.monthlyAmount ?? null;
+  const { showError } = useDialog();
+  const snackbar = useSnackbar();
+  const removePayments = usePaymentRemoval();
 
-  const [modal, setModal] = useState<ModalState>({ visible: false, payment: null });
-  const [isSettingsVisible, setIsSettingsVisible] = useState(false);
-  const [isSalaryModalVisible, setIsSalaryModalVisible] = useState(false);
-  const [snackbar, setSnackbar] = useState<SnackbarMessage | null>(null);
-  const snackbarIdRef = useRef(0);
+  const [form, setForm] = useState<FormState>({ visible: false, payment: null });
+  const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' });
   const togglingIdsRef = useRef<Set<string>>(new Set());
 
-  const currentMonth = useMemo(() => getYearMonth(today) ?? getCurrentYearMonth(), [today]);
-  const isCurrentMonth = isSameYearMonth(selectedMonth, currentMonth);
+  const isOverlayOpen = form.visible || overlay.kind !== 'none';
+  const showFab = loadStatus === 'success';
+  useSnackbarOffset(showFab && !isOverlayOpen ? FAB_HEIGHT + FAB_MARGIN : 0);
 
+  const currentMonth = useMemo(() => getYearMonth(today) ?? getCurrentYearMonth(), [today]);
   const sections = useMemo(() => buildSections(visiblePayments, today), [visiblePayments, today]);
+  const salaryAmount = salary?.monthlyAmount ?? null;
 
   const upcoming = useMemo<UpcomingHint | null>(() => {
     const next = filterPayments(payments, { month: selectedMonth, status: 'PENDING' }).find(
@@ -155,66 +138,37 @@ export function HomeScreen(): React.JSX.Element {
     [summary.totalCount, summary.pendingCount, summary.paidCount],
   );
 
-  const toneColor = useMemo<Readonly<Record<Tone, string>>>(
-    () => ({
-      neutral: theme.colors.textSecondary,
-      success: theme.colors.success,
-      warning: theme.colors.warning,
-      danger: theme.colors.danger,
-    }),
-    [theme],
-  );
-
-  // --- Snackbar -------------------------------------------------------------
-
-  const showSnackbar = useCallback((text: string, action?: NotifyAction) => {
-    snackbarIdRef.current += 1;
-    const id = snackbarIdRef.current;
-    setSnackbar(
-      action === undefined
-        ? { id, text }
-        : { id, text, actionLabel: action.label, onAction: action.onPress },
-    );
-  }, []);
-
-  const dismissSnackbar = useCallback(() => setSnackbar(null), []);
-
-  const { confirm, showError } = useDialog();
-
-  // --- Navigation -------------------------------------------------------------
+  // --- Gezinme ----------------------------------------------------------------
 
   const goToPreviousMonth = useCallback(() => shiftMonth(-1), [shiftMonth]);
   const goToNextMonth = useCallback(() => shiftMonth(1), [shiftMonth]);
   const goToCurrentMonth = useCallback(() => selectMonth(currentMonth), [selectMonth, currentMonth]);
 
-  const openCreateModal = useCallback(() => {
-    setSnackbar(null);
-    setModal({ visible: true, payment: null });
-  }, []);
-  const openEditModal = useCallback((payment: Payment) => {
-    setSnackbar(null);
-    setModal({ visible: true, payment });
-  }, []);
-  const closeModal = useCallback(
-    () => setModal((previous) => (previous.visible ? { ...previous, visible: false } : previous)),
+  const openForm = useCallback(
+    (payment: Payment | null) => {
+      snackbar.dismiss();
+      setForm({ visible: true, payment });
+    },
+    [snackbar],
+  );
+  const openCreateForm = useCallback(() => openForm(null), [openForm]);
+  const closeForm = useCallback(
+    () => setForm((previous) => (previous.visible ? { ...previous, visible: false } : previous)),
     [],
   );
 
-  const openSettings = useCallback(() => {
-    setSnackbar(null);
-    setIsSettingsVisible(true);
-  }, []);
-  const closeSettings = useCallback(() => setIsSettingsVisible(false), []);
+  const openOverlay = useCallback(
+    (kind: 'settings' | 'salary') => {
+      snackbar.dismiss();
+      setOverlay({ kind });
+    },
+    [snackbar],
+  );
+  const openSettings = useCallback(() => openOverlay('settings'), [openOverlay]);
+  const openSalary = useCallback(() => openOverlay('salary'), [openOverlay]);
+  const closeOverlay = useCallback(() => setOverlay({ kind: 'none' }), []);
 
-  const openSalaryModal = useCallback(() => {
-    setSnackbar(null);
-    setIsSalaryModalVisible(true);
-  }, []);
-  const closeSalaryModal = useCallback(() => setIsSalaryModalVisible(false), []);
-
-  const isOverlayOpen = modal.visible || isSettingsVisible || isSalaryModalVisible;
-
-  // --- Payment actions --------------------------------------------------------
+  // --- Ödeme işlemleri --------------------------------------------------------
 
   const handleToggleStatus = useCallback(
     (payment: Payment) => {
@@ -224,79 +178,52 @@ export function HomeScreen(): React.JSX.Element {
 
       void togglePaymentStatus(payment)
         .then((updated) => {
-          const text =
-            updated.status === 'PAID'
-              ? `“${updated.name}” ödendi olarak işaretlendi`
-              : `“${updated.name}” bekliyor olarak işaretlendi`;
-          showSnackbar(text, {
+          snackbar.show(`“${updated.name}” ${updated.status === 'PAID' ? 'ödendi' : 'bekliyor'}`, {
             label: 'Geri Al',
             onPress: () => {
               togglePaymentStatus(updated).catch((error: unknown) => showError('Geri alınamadı', error));
             },
           });
         })
-        .catch((error: unknown) => showError('İşlem başarısız', error))
+        .catch((error: unknown) => showError('İşlem yapılamadı', error))
         .finally(() => togglingIds.delete(payment.id));
     },
-    [togglePaymentStatus, showSnackbar, showError],
+    [togglePaymentStatus, snackbar, showError],
   );
 
   const confirmDelete = useCallback(
     (payment: Payment) => {
-      const run = async (): Promise<void> => {
-        const confirmed = await confirm({
-          title: 'Ödeme silinsin mi?',
-          message: `“${payment.name}” listeden kaldırılacak. Bildirimdeki “Geri\u00A0Al” ile geri getirebilirsin.`,
-          tone: 'danger',
-          confirmLabel: 'Sil',
-        });
-        if (!confirmed) return;
-        closeModal();
-        try {
-          await deletePayment(payment.id);
-        } catch (error) {
-          await showError('Silinemedi', error);
-          return;
-        }
-        showSnackbar(`“${payment.name}” silindi`, {
-          label: 'Geri Al',
-          onPress: () => {
-            restorePayments([payment]).catch((error: unknown) => showError('Geri alınamadı', error));
-          },
-        });
-      };
-      void run();
+      void removePayments({
+        payments: [payment],
+        title: 'Ödeme silinsin mi?',
+        message: `“${payment.name}” silinecek. Bildirimden geri alabilirsin.`,
+        successText: `“${payment.name}” silindi`,
+        onConfirmed: closeForm,
+      });
     },
-    [confirm, closeModal, deletePayment, restorePayments, showSnackbar, showError],
+    [removePayments, closeForm],
   );
 
   const handleSaved = useCallback(
     ({ payment, mode }: PaymentSaveResult) => {
       const month = getYearMonth(payment.dueDate);
       if (month !== null && !isSameYearMonth(month, selectedMonth)) {
-        showSnackbar(`Ödeme ${formatMonthLabel(month)} ayına kaydedildi`, {
+        snackbar.show(`${formatMonthLabel(month)} ayına kaydedildi`, {
           label: 'Göster',
           onPress: () => selectMonth(month),
         });
         return;
       }
-      showSnackbar(mode === 'created' ? 'Ödeme eklendi' : 'Değişiklikler kaydedildi');
+      snackbar.show(mode === 'created' ? 'Ödeme eklendi' : 'Ödeme güncellendi');
     },
-    [selectedMonth, selectMonth, showSnackbar],
-  );
-
-  const handleSalarySaved = useCallback(
-    (result: SalarySaveResult) => {
-      showSnackbar(result === 'saved' ? 'Maaş bilgisi kaydedildi' : 'Maaş bilgisi silindi');
-    },
-    [showSnackbar],
+    [selectedMonth, selectMonth, snackbar],
   );
 
   const handleRetry = useCallback(() => {
     void reload();
   }, [reload]);
 
-  // --- Rendering --------------------------------------------------------------
+  // --- Görünüm ----------------------------------------------------------------
 
   const renderItem = useCallback(
     ({ item }: SectionListRenderItemInfo<Payment, SectionMeta>) => (
@@ -304,42 +231,25 @@ export function HomeScreen(): React.JSX.Element {
         payment={item}
         today={today}
         salaryAmount={salaryAmount}
-        onPress={openEditModal}
+        onPress={openForm}
         onLongPress={confirmDelete}
         onToggleStatus={handleToggleStatus}
       />
     ),
-    [today, salaryAmount, openEditModal, confirmDelete, handleToggleStatus],
+    [today, salaryAmount, openForm, confirmDelete, handleToggleStatus],
   );
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: PaymentSection }) => (
       <View style={styles.sectionHeader} accessibilityRole="header">
-        <View style={[styles.sectionDot, { backgroundColor: toneColor[section.tone] }]} />
+        <View style={[styles.sectionDot, { backgroundColor: toneColor(theme, section.tone) }]} />
         <Text style={styles.sectionTitle}>{section.title}</Text>
         <Text style={styles.sectionCount}>{section.data.length}</Text>
         <Text style={styles.sectionTotal}>{formatMoney(section.total)}</Text>
       </View>
     ),
-    [styles, toneColor],
+    [styles, theme],
   );
-
-  const listHeader = (
-    <View style={styles.listHeader}>
-      <SummaryHero summary={summary} upcoming={upcoming} />
-      {salaryStatus === 'loading' ? null : (
-        <SalaryCard salary={salary} summary={summary} onEdit={openSalaryModal} />
-      )}
-      <SegmentedControl
-        options={filterOptions}
-        value={statusFilter}
-        onChange={setStatusFilter}
-        accessibilityLabel="Ödeme durumu filtresi"
-      />
-    </View>
-  );
-
-  const listEmpty = <EmptyState {...EMPTY_STATES[statusFilter]} />;
 
   let content: React.JSX.Element;
   if (loadStatus === 'idle' || loadStatus === 'loading') {
@@ -353,11 +263,9 @@ export function HomeScreen(): React.JSX.Element {
       <View style={styles.centered}>
         <EmptyState
           icon="cloud-offline-outline"
-          title="Veriler yüklenemedi"
+          title="Yüklenemedi"
           message={loadError ?? getErrorMessage(null)}
-          actionLabel="Tekrar Dene"
-          actionIcon="refresh"
-          onAction={handleRetry}
+          action={{ label: 'Tekrar dene', icon: 'refresh', onPress: handleRetry }}
         />
       </View>
     );
@@ -368,8 +276,19 @@ export function HomeScreen(): React.JSX.Element {
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         renderSectionHeader={renderSectionHeader}
-        ListHeaderComponent={listHeader}
-        ListEmptyComponent={listEmpty}
+        ListHeaderComponent={
+          <View style={styles.listHeader}>
+            <SummaryHero summary={summary} upcoming={upcoming} />
+            {salaryStatus === 'loading' ? null : <SalaryCard salary={salary} summary={summary} onEdit={openSalary} />}
+            <SegmentedControl
+              options={filterOptions}
+              value={statusFilter}
+              onChange={setStatusFilter}
+              accessibilityLabel="Durum filtresi"
+            />
+          </View>
+        }
+        ListEmptyComponent={<EmptyState {...EMPTY_STATES[statusFilter]} />}
         ItemSeparatorComponent={ItemSeparator}
         stickySectionHeadersEnabled={false}
         contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + FAB_HEIGHT + FAB_MARGIN * 2 }]}
@@ -382,7 +301,7 @@ export function HomeScreen(): React.JSX.Element {
     <View style={styles.root}>
       <StatusBar style={theme.scheme === 'dark' ? 'light' : 'dark'} />
       <SafeAreaView
-        style={styles.safeArea}
+        style={styles.root}
         edges={['top', 'left', 'right']}
         importantForAccessibility={isOverlayOpen ? 'no-hide-descendants' : 'auto'}
         accessibilityElementsHidden={isOverlayOpen}
@@ -390,7 +309,7 @@ export function HomeScreen(): React.JSX.Element {
         <View style={styles.header}>
           <BrandLogo size={52} />
           <View style={styles.headerText}>
-            <Text style={styles.today}>{formatTodayLabel(today)}</Text>
+            <Text style={styles.today}>{formatWeekdayDate(today, { withYear: false })}</Text>
             <Text style={styles.title} accessibilityRole="header">
               Ödemelerim
             </Text>
@@ -400,14 +319,13 @@ export function HomeScreen(): React.JSX.Element {
             onPress={openSettings}
             accessibilityLabel="Ayarlar"
             backgroundColor={theme.colors.surface}
-            color={theme.colors.textPrimary}
           />
         </View>
 
         <View style={styles.monthSwitcher}>
           <MonthSwitcher
             month={selectedMonth}
-            isCurrentMonth={isCurrentMonth}
+            isCurrentMonth={isSameYearMonth(selectedMonth, currentMonth)}
             onPrevious={goToPreviousMonth}
             onNext={goToNextMonth}
             onReset={goToCurrentMonth}
@@ -416,43 +334,28 @@ export function HomeScreen(): React.JSX.Element {
 
         {content}
 
-        {loadStatus === 'success' ? (
-          <Pressable
-            onPress={openCreateModal}
-            android_ripple={{ color: theme.colors.rippleOnPrimary }}
-            style={({ pressed }) => [styles.fab, { bottom: insets.bottom + FAB_MARGIN }, pressed && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityLabel="Yeni ödeme ekle"
-          >
-            <Ionicons name="add" size={24} color={theme.colors.onPrimary} />
-            <Text style={styles.fabText}>Ödeme Ekle</Text>
-          </Pressable>
+        {showFab ? (
+          <Button
+            label="Ödeme Ekle"
+            icon="add"
+            size="lg"
+            shape="pill"
+            onPress={openCreateForm}
+            style={[styles.fab, { bottom: insets.bottom + FAB_MARGIN }]}
+          />
         ) : null}
       </SafeAreaView>
 
       <AddEditPaymentModal
-        visible={modal.visible}
-        payment={modal.payment}
+        visible={form.visible}
+        payment={form.payment}
         defaultMonth={selectedMonth}
-        onClose={closeModal}
+        onClose={closeForm}
         onSaved={handleSaved}
         onRequestDelete={confirmDelete}
       />
-
-      <SalaryModal
-        visible={isSalaryModalVisible}
-        monthTotal={summary.totalAmount}
-        onClose={closeSalaryModal}
-        onSaved={handleSalarySaved}
-      />
-
-      <SettingsScreen visible={isSettingsVisible} onClose={closeSettings} onNotify={showSnackbar} />
-
-      <Snackbar
-        message={snackbar}
-        onDismiss={dismissSnackbar}
-        bottomOffset={isSettingsVisible ? insets.bottom + 16 : insets.bottom + FAB_MARGIN + FAB_HEIGHT + 12}
-      />
+      <SalaryModal visible={overlay.kind === 'salary'} monthTotal={summary.totalAmount} onClose={closeOverlay} />
+      <SettingsScreen visible={overlay.kind === 'settings'} onClose={closeOverlay} />
     </View>
   );
 }
@@ -468,9 +371,6 @@ const createStyles = (theme: Theme) =>
     root: {
       flex: 1,
       backgroundColor: theme.colors.background,
-    },
-    safeArea: {
-      flex: 1,
     },
     header: {
       flexDirection: 'row',
@@ -550,27 +450,13 @@ const createStyles = (theme: Theme) =>
     fab: {
       position: 'absolute',
       right: FAB_MARGIN,
-      height: FAB_HEIGHT,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
+      minHeight: FAB_HEIGHT,
       paddingLeft: 18,
       paddingRight: 22,
-      borderRadius: theme.radius.pill,
-      backgroundColor: theme.colors.primary,
-      overflow: 'hidden',
       elevation: 6,
       shadowColor: theme.colors.shadow,
       shadowOpacity: 0.25,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 6 },
-    },
-    fabText: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: theme.colors.onPrimary,
-    },
-    pressed: {
-      opacity: 0.85,
     },
   });

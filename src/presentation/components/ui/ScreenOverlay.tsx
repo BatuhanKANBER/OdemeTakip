@@ -1,7 +1,7 @@
 import React from 'react';
 import { Animated, StyleSheet, useWindowDimensions } from 'react-native';
 
-import { useBackHandler, useOverlayTransition } from '../hooks/useOverlay';
+import { useBackHandler, useOverlayTransition } from '../../hooks/useOverlay';
 
 export interface ScreenOverlayProps {
   readonly visible: boolean;

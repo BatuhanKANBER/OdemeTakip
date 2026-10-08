@@ -9,9 +9,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useBackHandler, useOverlayTransition } from '../hooks/useOverlay';
-import { useThemedStyles } from '../theme/ThemeContext';
-import type { Theme } from '../theme/theme';
+import { useBackHandler, useOverlayTransition } from '../../hooks/useOverlay';
+import { useThemedStyles } from '../../theme/ThemeContext';
+import type { Theme } from '../../theme/theme';
 
 const SHEET_EXTENSION = 600;
 

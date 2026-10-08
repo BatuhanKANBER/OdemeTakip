@@ -5,70 +5,47 @@ import {
   isThemeAccent,
   isThemeMode,
   type AppearanceSettings,
-  type ThemeAccent,
-  type ThemeMode,
 } from '../../domain/entities/Appearance';
 import type { IAppearanceRepository } from '../../domain/repositories/IAppearanceRepository';
 import type { KeyValueStorage } from '../storage/KeyValueStorage';
-
-const STORE_VERSION = 1;
-// Önceki sürümler yalnızca mod bilgisini düz metin olarak bu anahtarda tutuyordu.
-const DEFAULT_STORAGE_KEY = '@odemetakip/theme-preference';
-
-interface AppearanceStoreV1 {
-  readonly version: typeof STORE_VERSION;
-  readonly mode: ThemeMode;
-  readonly accent: ThemeAccent;
-}
+import { VersionedJsonStore } from '../storage/VersionedJsonStore';
 
 export interface AppearanceRepositoryOptions {
   readonly storage?: KeyValueStorage;
   readonly storageKey?: string;
 }
 
-function parseAppearance(raw: string): AppearanceSettings | null {
-  if (isThemeMode(raw)) return { ...DEFAULT_APPEARANCE, mode: raw };
-
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
-
-  const record: Record<string, unknown> = { ...data };
-  if (record.version !== STORE_VERSION) return null;
-  return {
-    mode: isThemeMode(record.mode) ? record.mode : DEFAULT_APPEARANCE.mode,
-    accent: isThemeAccent(record.accent) ? record.accent : DEFAULT_APPEARANCE.accent,
-  };
-}
-
 export class AppearanceRepositoryImpl implements IAppearanceRepository {
-  private readonly storage: KeyValueStorage;
-  private readonly storageKey: string;
+  private readonly store: VersionedJsonStore<AppearanceSettings>;
 
   constructor(options: AppearanceRepositoryOptions = {}) {
-    this.storage = options.storage ?? AsyncStorage;
-    this.storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY;
+    this.store = new VersionedJsonStore<AppearanceSettings>({
+      storage: options.storage ?? AsyncStorage,
+      // Önceki sürümler yalnızca modu düz metin olarak bu anahtarda tutuyordu.
+      key: options.storageKey ?? '@odemetakip/theme-preference',
+      version: 1,
+      decodeLegacy: (raw) => (isThemeMode(raw) ? { ...DEFAULT_APPEARANCE, mode: raw } : null),
+      decode: ({ mode, accent }) => ({
+        mode: isThemeMode(mode) ? mode : DEFAULT_APPEARANCE.mode,
+        accent: isThemeAccent(accent) ? accent : DEFAULT_APPEARANCE.accent,
+      }),
+      encode: ({ mode, accent }) => ({ mode, accent }),
+    });
   }
 
   async get(): Promise<AppearanceSettings | null> {
     try {
-      const raw = await this.storage.getItem(this.storageKey);
-      return raw === null ? null : parseAppearance(raw);
+      return await this.store.read();
     } catch {
       return null;
     }
   }
 
-  set({ mode, accent }: AppearanceSettings): Promise<void> {
-    const store: AppearanceStoreV1 = { version: STORE_VERSION, mode, accent };
-    return this.storage.setItem(this.storageKey, JSON.stringify(store));
+  set(settings: AppearanceSettings): Promise<void> {
+    return this.store.write(settings);
   }
 
   clear(): Promise<void> {
-    return this.storage.removeItem(this.storageKey);
+    return this.store.clear();
   }
 }

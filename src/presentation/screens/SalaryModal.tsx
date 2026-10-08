@@ -1,30 +1,30 @@
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { formatMoneyInput, parseMoney, type MinorUnits } from '../../domain/entities/Payment';
 import { SalaryValidationError, shareOfSalary, validateSalaryInput } from '../../domain/entities/Salary';
-import { SheetModal } from '../components/SheetModal';
+import { AmountField } from '../components/ui/AmountField';
+import { Button } from '../components/ui/Button';
+import { InlineMessage } from '../components/ui/InlineMessage';
+import { SheetModal } from '../components/ui/SheetModal';
 import { useDialog } from '../context/DialogContext';
 import { useSalary } from '../context/SalaryContext';
-import { useTheme, useThemedStyles } from '../theme/ThemeContext';
+import { useSnackbar } from '../context/SnackbarContext';
+import { useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
 import { formatPercentPossessive } from '../utils/format';
-
-export type SalarySaveResult = 'saved' | 'removed';
 
 export interface SalaryModalProps {
   readonly visible: boolean;
   /** Önizleme için seçili ayın toplam ödemesi. */
   readonly monthTotal: MinorUnits;
   readonly onClose: () => void;
-  readonly onSaved: (result: SalarySaveResult) => void;
 }
 
-export function SalaryModal({ visible, monthTotal, onClose, onSaved }: SalaryModalProps): React.JSX.Element | null {
+export function SalaryModal({ visible, monthTotal, onClose }: SalaryModalProps): React.JSX.Element | null {
   return (
     <SheetModal visible={visible} onClose={onClose}>
-      <SalaryForm monthTotal={monthTotal} onClose={onClose} onSaved={onSaved} />
+      <SalaryForm monthTotal={monthTotal} onClose={onClose} />
     </SheetModal>
   );
 }
@@ -32,17 +32,21 @@ export function SalaryModal({ visible, monthTotal, onClose, onSaved }: SalaryMod
 interface SalaryFormProps {
   readonly monthTotal: MinorUnits;
   readonly onClose: () => void;
-  readonly onSaved: (result: SalarySaveResult) => void;
 }
 
-function SalaryForm({ monthTotal, onClose, onSaved }: SalaryFormProps): React.JSX.Element {
-  const { theme } = useTheme();
+function getAmountError(text: string, amount: MinorUnits | null): string | null {
+  if (amount === null) return text.trim().length === 0 ? 'Maaş gerekli.' : 'Geçerli bir tutar gir (ör. 45.000).';
+  return validateSalaryInput({ monthlyAmount: amount });
+}
+
+function SalaryForm({ monthTotal, onClose }: SalaryFormProps): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const { salary, saveSalary, clearSalary } = useSalary();
   const { confirm, showError } = useDialog();
+  const snackbar = useSnackbar();
 
   const [amountText, setAmountText] = useState(() => (salary === null ? '' : formatMoneyInput(salary.monthlyAmount)));
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | undefined>(undefined);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const parsedAmount = parseMoney(amountText);
@@ -53,232 +57,107 @@ function SalaryForm({ monthTotal, onClose, onSaved }: SalaryFormProps): React.JS
 
   const handleChange = useCallback((text: string) => {
     setAmountText(text);
-    setError(null);
+    setError(undefined);
   }, []);
 
   const handleSubmit = useCallback(() => {
     if (isSubmitting) return;
-    if (parsedAmount === null) {
-      setError(amountText.trim().length === 0 ? 'Maaş tutarı zorunludur.' : 'Geçerli bir tutar girin (örn. 45.000).');
-      return;
-    }
-    const validationError = validateSalaryInput({ monthlyAmount: parsedAmount });
-    if (validationError !== null) {
-      setError(validationError);
+    const validationError = getAmountError(amountText, parsedAmount);
+    if (validationError !== null || parsedAmount === null) {
+      setError(validationError ?? undefined);
       return;
     }
 
-    setIsSubmitting(true);
-    saveSalary(parsedAmount)
-      .then(() => {
-        setIsSubmitting(false);
-        onClose();
-        onSaved('saved');
-      })
-      .catch((saveError: unknown) => {
+    const run = async (): Promise<void> => {
+      setIsSubmitting(true);
+      try {
+        await saveSalary(parsedAmount);
+      } catch (saveError) {
         setIsSubmitting(false);
         if (saveError instanceof SalaryValidationError) setError(saveError.message);
-        else void showError('Kaydedilemedi', saveError);
-      });
-  }, [isSubmitting, parsedAmount, amountText, saveSalary, onClose, onSaved, showError]);
+        else await showError('Kaydedilemedi', saveError);
+        return;
+      }
+      setIsSubmitting(false);
+      onClose();
+      snackbar.show('Maaş kaydedildi');
+    };
+    void run();
+  }, [isSubmitting, amountText, parsedAmount, saveSalary, showError, onClose, snackbar]);
 
   const handleRemove = useCallback(() => {
     const run = async (): Promise<void> => {
       const confirmed = await confirm({
-        title: 'Maaş bilgisi silinsin mi?',
-        message: 'Ödemelerin maaşa oranı artık gösterilmeyecek.',
+        title: 'Maaş silinsin mi?',
+        message: 'Maaşa oranlar artık gösterilmez.',
         tone: 'danger',
         confirmLabel: 'Sil',
       });
       if (!confirmed) return;
       try {
         await clearSalary();
-      } catch (error) {
-        await showError('Silinemedi', error);
+      } catch (removeError) {
+        await showError('Silinemedi', removeError);
         return;
       }
       onClose();
-      onSaved('removed');
+      snackbar.show('Maaş silindi');
     };
     void run();
-  }, [confirm, clearSalary, showError, onClose, onSaved]);
+  }, [confirm, clearSalary, showError, onClose, snackbar]);
 
   return (
-    <View>
+    <View style={styles.form}>
       <Text style={styles.title} accessibilityRole="header">
-        Aylık net maaşın
-      </Text>
-      <Text style={styles.description}>
-        Ödemelerinin maaşının yüzde kaçı olduğunu hesaplamak için kullanılır.
+        Aylık net maaş
       </Text>
 
-      <View style={[styles.amountBox, error !== null && styles.amountBoxError]}>
-        <TextInput
-          value={amountText}
-          onChangeText={handleChange}
-          placeholder="0"
-          placeholderTextColor={theme.colors.textMuted}
-          selectionColor={theme.colors.primarySoft}
-          cursorColor={theme.colors.primary}
-          keyboardAppearance={theme.scheme}
-          keyboardType="decimal-pad"
-          returnKeyType="done"
-          onSubmitEditing={handleSubmit}
-          autoFocus
-          editable={!isSubmitting}
-          style={styles.amountInput}
-          accessibilityLabel="Aylık net maaş, Türk lirası"
-        />
-        <Text style={styles.currency}>₺</Text>
-      </View>
+      <AmountField
+        value={amountText}
+        onChangeText={handleChange}
+        placeholder="0"
+        variant="inset"
+        error={error}
+        returnKeyType="done"
+        onSubmitEditing={handleSubmit}
+        autoFocus
+        editable={!isSubmitting}
+        accessibilityLabel="Aylık net maaş, Türk lirası"
+      />
 
-      {error !== null ? (
-        <View style={styles.messageRow} accessibilityLiveRegion="polite">
-          <Ionicons name="alert-circle" size={16} color={theme.colors.danger} />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : preview !== null ? (
-        <View style={styles.messageRow} accessibilityLiveRegion="polite">
-          <Ionicons name="pie-chart-outline" size={16} color={theme.colors.primary} />
-          <Text style={styles.previewText}>
-            Bu ayki ödemeler maaşının <Text style={styles.previewStrong}>{preview}</Text> olur.
-          </Text>
-        </View>
-      ) : null}
+      {preview === null ? null : (
+        <InlineMessage tone="info" icon="pie-chart-outline">
+          Bu ayın ödemeleri maaşının <Text style={styles.strong}>{preview}</Text>
+        </InlineMessage>
+      )}
+      <InlineMessage tone="info" icon="lock-closed-outline">
+        Yalnızca bu cihazda saklanır.
+      </InlineMessage>
 
-      <View style={styles.privacyRow}>
-        <Ionicons name="lock-closed-outline" size={14} color={theme.colors.textSecondary} />
-        <Text style={styles.privacyText}>Bu bilgi yalnızca bu cihazda saklanır.</Text>
-      </View>
-
-      <Pressable
-        onPress={handleSubmit}
-        disabled={isSubmitting}
-        android_ripple={{ color: theme.colors.rippleOnPrimary }}
-        style={({ pressed }) => [styles.primaryButton, (pressed || isSubmitting) && styles.pressed]}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
-      >
-        {isSubmitting ? (
-          <ActivityIndicator color={theme.colors.onPrimary} />
-        ) : (
-          <Text style={styles.primaryButtonText}>Kaydet</Text>
-        )}
-      </Pressable>
-
-      {salary !== null ? (
-        <Pressable
-          onPress={handleRemove}
-          disabled={isSubmitting}
-          style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}
-          accessibilityRole="button"
-        >
-          <Text style={styles.removeButtonText}>Maaş bilgisini sil</Text>
-        </Pressable>
-      ) : null}
+      <Button label="Kaydet" onPress={handleSubmit} loading={isSubmitting} style={styles.submit} />
+      {salary === null ? null : (
+        <Button label="Maaşı sil" onPress={handleRemove} variant="ghostDanger" disabled={isSubmitting} />
+      )}
     </View>
   );
 }
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
+    form: {
+      gap: 12,
+    },
     title: {
+      marginBottom: 4,
       fontSize: 20,
       fontWeight: '800',
       color: theme.colors.textPrimary,
     },
-    description: {
-      marginTop: 6,
-      fontSize: 14,
-      lineHeight: 20,
-      color: theme.colors.textSecondary,
-    },
-    amountBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 20,
-      paddingVertical: 14,
-      paddingHorizontal: 16,
-      borderRadius: theme.radius.lg,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.background,
-    },
-    amountBoxError: {
-      borderColor: theme.colors.danger,
-    },
-    amountInput: {
-      minWidth: 60,
-      maxWidth: '85%',
-      paddingVertical: 2,
-      textAlign: 'center',
-      fontSize: 34,
+    strong: {
       fontWeight: '800',
       color: theme.colors.textPrimary,
     },
-    currency: {
-      marginLeft: 6,
-      fontSize: 28,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
-    },
-    messageRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginTop: 10,
-    },
-    errorText: {
-      flexShrink: 1,
-      fontSize: 13,
-      color: theme.colors.danger,
-    },
-    previewText: {
-      flexShrink: 1,
-      fontSize: 14,
-      color: theme.colors.textSecondary,
-    },
-    previewStrong: {
-      fontWeight: '800',
-      color: theme.colors.textPrimary,
-    },
-    privacyRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginTop: 14,
-    },
-    privacyText: {
-      fontSize: 12,
-      color: theme.colors.textSecondary,
-    },
-    primaryButton: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: 52,
-      marginTop: 20,
-      borderRadius: theme.radius.lg,
-      backgroundColor: theme.colors.primary,
-      overflow: 'hidden',
-    },
-    primaryButtonText: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: theme.colors.onPrimary,
-    },
-    removeButton: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: 44,
+    submit: {
       marginTop: 8,
-    },
-    removeButtonText: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: theme.colors.danger,
-    },
-    pressed: {
-      opacity: 0.8,
     },
   });

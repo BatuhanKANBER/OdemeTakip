@@ -1,18 +1,10 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import type { IsoDateTime, MinorUnits } from '../../domain/entities/Payment';
 import { createSalary, validateSalaryInput, type Salary, type SalaryInput } from '../../domain/entities/Salary';
-import { SalaryPersistenceError, type ISalaryRepository } from '../../domain/repositories/ISalaryRepository';
+import { PersistenceError } from '../../domain/errors';
+import type { ISalaryRepository } from '../../domain/repositories/ISalaryRepository';
 import type { KeyValueStorage } from '../storage/KeyValueStorage';
-
-const STORE_VERSION = 1;
-const DEFAULT_STORAGE_KEY = '@odemetakip/salary';
-
-interface SalaryStoreV1 {
-  readonly version: typeof STORE_VERSION;
-  readonly monthlyAmount: MinorUnits;
-  readonly updatedAt: IsoDateTime;
-}
+import { VersionedJsonStore } from '../storage/VersionedJsonStore';
 
 export interface SalaryRepositoryOptions {
   readonly storage?: KeyValueStorage;
@@ -20,63 +12,50 @@ export interface SalaryRepositoryOptions {
   readonly now?: () => Date;
 }
 
-function isSalaryStore(value: unknown): value is SalaryStoreV1 {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const record: Record<string, unknown> = { ...value };
-  return (
-    record.version === STORE_VERSION &&
-    typeof record.monthlyAmount === 'number' &&
-    validateSalaryInput({ monthlyAmount: record.monthlyAmount }) === null &&
-    typeof record.updatedAt === 'string' &&
-    !Number.isNaN(Date.parse(record.updatedAt))
-  );
-}
-
 export class SalaryRepositoryImpl implements ISalaryRepository {
-  private readonly storage: KeyValueStorage;
-  private readonly storageKey: string;
+  private readonly store: VersionedJsonStore<Salary>;
   private readonly now: () => Date;
 
   constructor(options: SalaryRepositoryOptions = {}) {
-    this.storage = options.storage ?? AsyncStorage;
-    this.storageKey = options.storageKey ?? DEFAULT_STORAGE_KEY;
     this.now = options.now ?? (() => new Date());
+    this.store = new VersionedJsonStore<Salary>({
+      storage: options.storage ?? AsyncStorage,
+      key: options.storageKey ?? '@odemetakip/salary',
+      version: 1,
+      decode: ({ monthlyAmount, updatedAt }) =>
+        typeof monthlyAmount === 'number' &&
+        validateSalaryInput({ monthlyAmount }) === null &&
+        typeof updatedAt === 'string' &&
+        !Number.isNaN(Date.parse(updatedAt))
+          ? { monthlyAmount, updatedAt }
+          : null,
+      encode: ({ monthlyAmount, updatedAt }) => ({ monthlyAmount, updatedAt }),
+    });
   }
 
   async get(): Promise<Salary | null> {
-    let raw: string | null;
     try {
-      raw = await this.storage.getItem(this.storageKey);
+      return await this.store.read();
     } catch (error) {
-      throw new SalaryPersistenceError('Maaş bilgisi okunamadı.', error);
+      throw new PersistenceError('Maaş okunamadı.', error);
     }
-    if (raw === null) return null;
-
-    let data: unknown;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      return null;
-    }
-    return isSalaryStore(data) ? { monthlyAmount: data.monthlyAmount, updatedAt: data.updatedAt } : null;
   }
 
   async save(input: SalaryInput): Promise<Salary> {
     const salary = createSalary(input, this.now());
-    const store: SalaryStoreV1 = { version: STORE_VERSION, ...salary };
     try {
-      await this.storage.setItem(this.storageKey, JSON.stringify(store));
+      await this.store.write(salary);
     } catch (error) {
-      throw new SalaryPersistenceError('Maaş bilgisi kaydedilemedi. Lütfen tekrar deneyin.', error);
+      throw new PersistenceError('Maaş kaydedilemedi. Tekrar dene.', error);
     }
     return salary;
   }
 
   async clear(): Promise<void> {
     try {
-      await this.storage.removeItem(this.storageKey);
+      await this.store.clear();
     } catch (error) {
-      throw new SalaryPersistenceError('Maaş bilgisi silinemedi. Lütfen tekrar deneyin.', error);
+      throw new PersistenceError('Maaş silinemedi. Tekrar dene.', error);
     }
   }
 }

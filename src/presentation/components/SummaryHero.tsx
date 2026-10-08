@@ -1,11 +1,12 @@
 import React, { memo } from 'react';
-import { StyleSheet, Text, View, type DimensionValue } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { formatMoney, type MonthlySummary } from '../../domain/entities/Payment';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import type { IoniconName } from './IconButton';
+import type { IoniconName } from './ui/IconButton';
+import { ProgressBar } from './ui/ProgressBar';
 
 export interface UpcomingHint {
   readonly name: string;
@@ -24,22 +25,16 @@ interface StatusLine {
 }
 
 function getStatusLine(summary: MonthlySummary, upcoming: UpcomingHint | null): StatusLine {
-  if (summary.totalCount === 0) {
-    return { icon: 'calendar-clear-outline', text: 'Bu ay için henüz ödeme eklenmedi', variant: 'info' };
-  }
+  if (summary.totalCount === 0) return { icon: 'calendar-clear-outline', text: 'Henüz ödeme yok', variant: 'info' };
   if (summary.overdueCount > 0) {
     return {
       icon: 'alert-circle',
-      text: `${summary.overdueCount} gecikmiş ödeme · ${formatMoney(summary.overdueAmount)}`,
+      text: `${summary.overdueCount} gecikmiş · ${formatMoney(summary.overdueAmount)}`,
       variant: 'danger',
     };
   }
-  if (summary.pendingCount === 0) {
-    return { icon: 'checkmark-circle', text: 'Bu ayın tüm ödemeleri tamamlandı', variant: 'success' };
-  }
-  if (upcoming !== null) {
-    return { icon: 'time', text: `Sıradaki: ${upcoming.name} · ${upcoming.dueLabel}`, variant: 'info' };
-  }
+  if (summary.pendingCount === 0) return { icon: 'checkmark-circle', text: 'Hepsi ödendi', variant: 'success' };
+  if (upcoming !== null) return { icon: 'time', text: `Sıradaki: ${upcoming.name} · ${upcoming.dueLabel}`, variant: 'info' };
   return { icon: 'time', text: `${summary.pendingCount} ödeme bekliyor`, variant: 'info' };
 }
 
@@ -47,22 +42,26 @@ export const SummaryHero = memo(function SummaryHero({ summary, upcoming }: Summ
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
 
-  const percent = summary.totalAmount > 0 ? Math.round((summary.paidAmount / summary.totalAmount) * 100) : 0;
-  const progressWidth: DimensionValue = `${percent}%`;
+  const ratio = summary.totalAmount > 0 ? summary.paidAmount / summary.totalAmount : 0;
   const status = getStatusLine(summary, upcoming);
-
   const statusColors = {
     danger: { background: theme.colors.dangerSoft, foreground: theme.colors.danger },
     success: { background: theme.colors.successSoft, foreground: theme.colors.success },
     info: { background: theme.colors.heroTrack, foreground: theme.colors.onHero },
   }[status.variant];
 
+  const stats: ReadonlyArray<{ readonly label: string; readonly value: string }> = [
+    { label: 'Ödenen', value: formatMoney(summary.paidAmount) },
+    { label: 'Toplam', value: formatMoney(summary.totalAmount) },
+    { label: 'Ödeme', value: `${summary.paidCount}/${summary.totalCount}` },
+  ];
+
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <Text style={styles.caption}>Kalan ödeme</Text>
+        <Text style={styles.caption}>Kalan</Text>
         <View style={styles.percentPill}>
-          <Text style={styles.percentText}>%{percent} ödendi</Text>
+          <Text style={styles.percentText}>%{Math.round(ratio * 100)} ödendi</Text>
         </View>
       </View>
 
@@ -70,42 +69,29 @@ export const SummaryHero = memo(function SummaryHero({ summary, upcoming }: Summ
         {formatMoney(summary.remainingAmount)}
       </Text>
 
-      <View
-        style={styles.track}
-        accessibilityRole="progressbar"
-        accessibilityLabel="Ödeme ilerlemesi"
-        accessibilityValue={{ min: 0, max: 100, now: percent }}
-      >
-        <View style={[styles.fill, { width: progressWidth }]} />
+      <View style={styles.progress}>
+        <ProgressBar
+          segments={[{ ratio, color: theme.colors.heroFill }]}
+          trackColor={theme.colors.heroTrack}
+          accessibilityLabel="Ödeme ilerlemesi"
+        />
       </View>
 
       <View style={styles.stats}>
-        <View style={styles.stat}>
-          <Text style={styles.statLabel}>Ödenen</Text>
-          <Text style={styles.statValue} adjustsFontSizeToFit numberOfLines={1}>
-            {formatMoney(summary.paidAmount)}
-          </Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <Text style={styles.statLabel}>Toplam borç</Text>
-          <Text style={styles.statValue} adjustsFontSizeToFit numberOfLines={1}>
-            {formatMoney(summary.totalAmount)}
-          </Text>
-        </View>
-        <View style={styles.statDivider} />
-        <View style={styles.stat}>
-          <Text style={styles.statLabel}>Ödeme</Text>
-          <Text style={styles.statValue}>
-            {summary.paidCount}/{summary.totalCount}
-          </Text>
-        </View>
+        {stats.map((stat, index) => (
+          <React.Fragment key={stat.label}>
+            {index > 0 ? <View style={styles.statDivider} /> : null}
+            <View style={styles.stat}>
+              <Text style={styles.statLabel}>{stat.label}</Text>
+              <Text style={styles.statValue} adjustsFontSizeToFit numberOfLines={1}>
+                {stat.value}
+              </Text>
+            </View>
+          </React.Fragment>
+        ))}
       </View>
 
-      <View
-        style={[styles.statusPill, { backgroundColor: statusColors.background }]}
-        accessibilityLiveRegion="polite"
-      >
+      <View style={[styles.statusPill, { backgroundColor: statusColors.background }]} accessibilityLiveRegion="polite">
         <Ionicons name={status.icon} size={16} color={statusColors.foreground} />
         <Text style={[styles.statusText, { color: statusColors.foreground }]} numberOfLines={1}>
           {status.text}
@@ -155,17 +141,8 @@ const createStyles = (theme: Theme) =>
       letterSpacing: -0.5,
       color: theme.colors.onHero,
     },
-    track: {
+    progress: {
       marginTop: 16,
-      height: 10,
-      borderRadius: 5,
-      overflow: 'hidden',
-      backgroundColor: theme.colors.heroTrack,
-    },
-    fill: {
-      height: '100%',
-      borderRadius: 5,
-      backgroundColor: theme.colors.heroFill,
     },
     stats: {
       flexDirection: 'row',

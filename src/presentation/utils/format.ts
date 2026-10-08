@@ -5,8 +5,8 @@ import {
   type Payment,
   type YearMonth,
 } from '../../domain/entities/Payment';
+import type { Tone } from '../theme/theme';
 
-export type Tone = 'neutral' | 'success' | 'warning' | 'danger';
 
 export interface DueDescription {
   readonly label: string;
@@ -50,18 +50,12 @@ export function formatDayMonth(value: IsoDate): string {
   return date === null ? value : `${date.getDate()} ${monthName(date.getMonth() + 1)}`;
 }
 
-/** "15 Ekim 2026, Perşembe" */
-export function formatLongDate(value: IsoDate): string {
+/** "15 Ekim 2026, Perşembe"; `withYear: false` → "15 Ekim, Perşembe" */
+export function formatWeekdayDate(value: IsoDate, { withYear = true }: { readonly withYear?: boolean } = {}): string {
   const date = parseIsoDate(value);
   if (date === null) return value;
-  return `${date.getDate()} ${monthName(date.getMonth() + 1)} ${date.getFullYear()}, ${WEEKDAY_NAMES[date.getDay()] ?? ''}`;
-}
-
-/** "7 Ekim, Salı" */
-export function formatTodayLabel(value: IsoDate): string {
-  const date = parseIsoDate(value);
-  if (date === null) return value;
-  return `${date.getDate()} ${monthName(date.getMonth() + 1)}, ${WEEKDAY_NAMES[date.getDay()] ?? ''}`;
+  const year = withYear ? ` ${date.getFullYear()}` : '';
+  return `${date.getDate()} ${monthName(date.getMonth() + 1)}${year}, ${WEEKDAY_NAMES[date.getDay()] ?? ''}`;
 }
 
 export function describeDue(payment: Payment, today: IsoDate): DueDescription {

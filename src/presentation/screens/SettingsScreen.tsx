@@ -3,56 +3,49 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { filterPayments, formatMoney, type Payment } from '../../domain/entities/Payment';
 import { THEME_MODES } from '../../domain/entities/Appearance';
+import { filterPayments, formatMoney } from '../../domain/entities/Payment';
 import { AccentPicker } from '../components/AccentPicker';
 import { BrandLogo } from '../components/BrandLogo';
-import { IconButton } from '../components/IconButton';
-import { ScreenOverlay } from '../components/ScreenOverlay';
 import { SettingsRow, SettingsSection } from '../components/SettingsList';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { ScreenOverlay } from '../components/ui/ScreenOverlay';
 import { useDialog } from '../context/DialogContext';
-import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
+import { usePaymentState } from '../context/PaymentContext';
 import { useSalary } from '../context/SalaryContext';
+import { useSnackbar } from '../context/SnackbarContext';
 import { useAppReset } from '../hooks/useAppReset';
+import { usePaymentRemoval } from '../hooks/usePaymentRemoval';
+import { THEME_MODE_META } from '../theme/appearanceMeta';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import { THEME_MODE_META } from '../theme/appearanceMeta';
 import { formatMonthLabel } from '../utils/format';
-import { SalaryModal, type SalarySaveResult } from './SalaryModal';
-
-export interface NotifyAction {
-  readonly label: string;
-  readonly onPress: () => void;
-}
+import { SalaryModal } from './SalaryModal';
 
 export interface SettingsScreenProps {
   readonly visible: boolean;
   readonly onClose: () => void;
-  /** Ana ekranın bildirim çubuğunda mesaj gösterir. */
-  readonly onNotify: (text: string, action?: NotifyAction) => void;
 }
 
-export function SettingsScreen({ visible, onClose, onNotify }: SettingsScreenProps): React.JSX.Element | null {
+export function SettingsScreen({ visible, onClose }: SettingsScreenProps): React.JSX.Element | null {
   return (
     <ScreenOverlay visible={visible} onClose={onClose} from="right">
-      <SettingsContent onClose={onClose} onNotify={onNotify} />
+      <SettingsContent onClose={onClose} />
     </ScreenOverlay>
   );
 }
 
-interface SettingsContentProps {
-  readonly onClose: () => void;
-  readonly onNotify: (text: string, action?: NotifyAction) => void;
-}
+const countLabel = (count: number): string => (count === 0 ? 'Ödeme yok' : `${count} ödeme`);
 
-function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX.Element {
+function SettingsContent({ onClose }: { readonly onClose: () => void }): React.JSX.Element {
   const { theme, mode, accent, setMode, setAccent } = useTheme();
   const styles = useThemedStyles(createStyles);
   const { salary } = useSalary();
   const { payments, selectedMonth, summary } = usePaymentState();
-  const { deletePayments, restorePayments } = usePaymentActions();
-  const resetApp = useAppReset();
   const { confirm, showError } = useDialog();
+  const snackbar = useSnackbar();
+  const removePayments = usePaymentRemoval();
+  const resetApp = useAppReset();
 
   const [isSalaryModalVisible, setIsSalaryModalVisible] = useState(false);
 
@@ -62,58 +55,30 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
     [payments, selectedMonth],
   );
 
-  const deleteWithUndo = useCallback(
-    async (targets: ReadonlyArray<Payment>, successText: string): Promise<void> => {
-      try {
-        await deletePayments(targets.map((payment) => payment.id));
-      } catch (error) {
-        await showError('Silinemedi', error);
-        return;
-      }
-      onNotify(successText, {
-        label: 'Geri Al',
-        onPress: () => {
-          restorePayments(targets).catch((error: unknown) => showError('Geri alınamadı', error));
-        },
-      });
-    },
-    [deletePayments, restorePayments, onNotify, showError],
-  );
+  const deleteMonth = useCallback(() => {
+    void removePayments({
+      payments: monthPayments,
+      title: `${monthLabel} ödemeleri silinsin mi?`,
+      message: `${monthPayments.length} ödeme silinecek. Bildirimden geri alabilirsin.`,
+      successText: `${monthLabel} ödemeleri silindi`,
+    });
+  }, [removePayments, monthPayments, monthLabel]);
 
-  const confirmDeleteMonth = useCallback(() => {
-    if (monthPayments.length === 0) return;
-    const run = async (): Promise<void> => {
-      const confirmed = await confirm({
-        title: `${monthLabel} ödemeleri silinsin mi?`,
-        message: `Bu aya ait ${monthPayments.length} ödeme silinecek. Bildirimdeki “Geri\u00A0Al” ile geri getirebilirsin.`,
-        tone: 'danger',
-        confirmLabel: 'Sil',
-      });
-      if (confirmed) await deleteWithUndo(monthPayments, `${monthLabel} ödemeleri silindi`);
-    };
-    void run();
-  }, [confirm, monthPayments, monthLabel, deleteWithUndo]);
+  const deleteAll = useCallback(() => {
+    void removePayments({
+      payments,
+      title: 'Tüm ödemeler silinsin mi?',
+      message: `${payments.length} ödeme silinecek. Maaş ve ayarlar kalır.`,
+      confirmLabel: 'Tümünü Sil',
+      successText: 'Tüm ödemeler silindi',
+    });
+  }, [removePayments, payments]);
 
-  const confirmDeleteAll = useCallback(() => {
-    if (payments.length === 0) return;
-    const run = async (): Promise<void> => {
-      const confirmed = await confirm({
-        title: 'Tüm ödemeler silinsin mi?',
-        message: `Kayıtlı ${payments.length} ödemenin tamamı silinecek. Maaş bilgisi ve tema ayarları korunur.`,
-        tone: 'danger',
-        confirmLabel: 'Tümünü Sil',
-      });
-      if (confirmed) await deleteWithUndo(payments, 'Tüm ödemeler silindi');
-    };
-    void run();
-  }, [confirm, payments, deleteWithUndo]);
-
-  const confirmReset = useCallback(() => {
+  const reset = useCallback(() => {
     const run = async (): Promise<void> => {
       const confirmed = await confirm({
         title: 'Uygulama sıfırlansın mı?',
-        message:
-          'Tüm ödemeler, maaş bilgisi, tema rengi ve görünüm ayarı kalıcı olarak silinecek. Bu işlem geri alınamaz.',
+        message: 'Ödemeler, maaş ve ayarlar kalıcı olarak silinir.',
         tone: 'danger',
         confirmLabel: 'Sıfırla',
       });
@@ -121,44 +86,29 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
       try {
         await resetApp();
       } catch (error) {
-        await showError('Sıfırlama tamamlanamadı', error);
+        await showError('Sıfırlanamadı', error);
         return;
       }
       onClose();
-      onNotify('Uygulama sıfırlandı');
+      snackbar.show('Uygulama sıfırlandı');
     };
     void run();
-  }, [confirm, resetApp, onClose, onNotify, showError]);
+  }, [confirm, resetApp, showError, onClose, snackbar]);
 
   const openSalaryModal = useCallback(() => setIsSalaryModalVisible(true), []);
   const closeSalaryModal = useCallback(() => setIsSalaryModalVisible(false), []);
-  const handleSalarySaved = useCallback(
-    (result: SalarySaveResult) => onNotify(result === 'saved' ? 'Maaş bilgisi kaydedildi' : 'Maaş bilgisi silindi'),
-    [onNotify],
-  );
 
   return (
     <View style={styles.root}>
-      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
-        <View style={styles.header}>
-          <IconButton
-            icon="arrow-back"
-            onPress={onClose}
-            accessibilityLabel="Geri"
-            backgroundColor={theme.colors.surface}
-            size={40}
-          />
-          <Text style={styles.headerTitle} accessibilityRole="header">
-            Ayarlar
-          </Text>
-        </View>
+      <SafeAreaView style={styles.root} edges={['top', 'bottom', 'left', 'right']}>
+        <ScreenHeader title="Ayarlar" onBack={onClose} />
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <SettingsSection title="Maaş" footnote="Ödemelerinin maaşının yüzde kaçı olduğunu hesaplamak için kullanılır.">
+          <SettingsSection title="Maaş">
             <SettingsRow
               icon="wallet-outline"
               title="Aylık net maaş"
-              subtitle={salary === null ? 'Henüz eklenmedi' : undefined}
+              subtitle={salary === null ? 'Eklenmedi' : undefined}
               value={salary === null ? undefined : formatMoney(salary.monthlyAmount)}
               onPress={openSalaryModal}
             />
@@ -185,17 +135,12 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
             })}
           </SettingsSection>
 
-          <SettingsSection
-            title="Veri ve sıfırlama"
-            footnote="Ödeme silme işlemleri bildirimdeki “Geri Al” ile kısa süre içinde geri alınabilir."
-          >
+          <SettingsSection title="Veri">
             <SettingsRow
               icon="calendar-clear-outline"
               title="Bu ayın ödemelerini sil"
-              subtitle={
-                monthPayments.length === 0 ? `${monthLabel} için ödeme yok` : `${monthLabel} · ${monthPayments.length} ödeme`
-              }
-              onPress={confirmDeleteMonth}
+              subtitle={`${monthLabel} · ${countLabel(monthPayments.length)}`}
+              onPress={deleteMonth}
               disabled={monthPayments.length === 0}
               trailing="none"
               destructive
@@ -203,10 +148,8 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
             <SettingsRow
               icon="trash-outline"
               title="Tüm ödemeleri sil"
-              subtitle={
-                payments.length === 0 ? 'Kayıtlı ödeme yok' : `${payments.length} ödeme · maaş ve ayarlar korunur`
-              }
-              onPress={confirmDeleteAll}
+              subtitle={countLabel(payments.length)}
+              onPress={deleteAll}
               disabled={payments.length === 0}
               trailing="none"
               destructive
@@ -214,8 +157,8 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
             <SettingsRow
               icon="refresh"
               title="Uygulamayı sıfırla"
-              subtitle="Ödemeler, maaş bilgisi ve tema ayarları silinir"
-              onPress={confirmReset}
+              subtitle="Tüm veriler silinir"
+              onPress={reset}
               trailing="none"
               destructive
             />
@@ -224,21 +167,15 @@ function SettingsContent({ onClose, onNotify }: SettingsContentProps): React.JSX
           <View style={styles.about}>
             <BrandLogo size={64} />
             <Text style={styles.appName}>OdemeTakip</Text>
-            <Text style={styles.appTagline}>Aylık ödemelerin, tek bakışta</Text>
             <View style={styles.privacy}>
               <Ionicons name="lock-closed-outline" size={14} color={theme.colors.textSecondary} />
-              <Text style={styles.privacyText}>Tüm veriler yalnızca bu cihazda saklanır.</Text>
+              <Text style={styles.privacyText}>Veriler yalnızca bu cihazda.</Text>
             </View>
           </View>
         </ScrollView>
       </SafeAreaView>
 
-      <SalaryModal
-        visible={isSalaryModalVisible}
-        monthTotal={summary.totalAmount}
-        onClose={closeSalaryModal}
-        onSaved={handleSalarySaved}
-      />
+      <SalaryModal visible={isSalaryModalVisible} monthTotal={summary.totalAmount} onClose={closeSalaryModal} />
     </View>
   );
 }
@@ -248,23 +185,6 @@ const createStyles = (theme: Theme) =>
     root: {
       flex: 1,
       backgroundColor: theme.colors.background,
-    },
-    safeArea: {
-      flex: 1,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      paddingHorizontal: 16,
-      paddingTop: 8,
-      paddingBottom: 12,
-    },
-    headerTitle: {
-      fontSize: 24,
-      fontWeight: '800',
-      letterSpacing: -0.3,
-      color: theme.colors.textPrimary,
     },
     content: {
       gap: 24,
@@ -283,14 +203,9 @@ const createStyles = (theme: Theme) =>
       fontWeight: '800',
       color: theme.colors.textPrimary,
     },
-    appTagline: {
-      fontSize: 13,
-      color: theme.colors.textSecondary,
-    },
     privacy: {
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
       gap: 6,
     },
     privacyText: {

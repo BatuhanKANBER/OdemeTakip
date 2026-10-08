@@ -2,9 +2,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { cardStyle, sharedStyles } from '../theme/styles';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import type { IoniconName } from './IconButton';
+import { IconBadge } from './ui/IconBadge';
+import type { IoniconName } from './ui/IconButton';
+import { Section } from './ui/Section';
 
 export interface SettingsSectionProps {
   readonly title: string;
@@ -12,15 +15,13 @@ export interface SettingsSectionProps {
   readonly children: React.ReactNode;
 }
 
+/** Satırları ayırıcılarla tek kartta toplayan ayar bölümü. */
 export function SettingsSection({ title, footnote, children }: SettingsSectionProps): React.JSX.Element {
   const styles = useThemedStyles(createStyles);
   const rows = React.Children.toArray(children);
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle} accessibilityRole="header">
-        {title}
-      </Text>
+    <Section title={title} {...(footnote === undefined ? {} : { footnote })}>
       <View style={styles.card}>
         {rows.map((row, index) => (
           <React.Fragment key={index}>
@@ -29,12 +30,9 @@ export function SettingsSection({ title, footnote, children }: SettingsSectionPr
           </React.Fragment>
         ))}
       </View>
-      {footnote === undefined ? null : <Text style={styles.footnote}>{footnote}</Text>}
-    </View>
+    </Section>
   );
 }
-
-type Trailing = 'chevron' | 'radio' | 'none';
 
 export interface SettingsRowProps {
   readonly icon: IoniconName;
@@ -42,7 +40,7 @@ export interface SettingsRowProps {
   readonly subtitle?: string | undefined;
   readonly value?: string | undefined;
   readonly onPress: () => void;
-  readonly trailing?: Trailing;
+  readonly trailing?: 'chevron' | 'radio' | 'none';
   readonly selected?: boolean;
   readonly destructive?: boolean;
   readonly disabled?: boolean;
@@ -63,25 +61,23 @@ export function SettingsRow({
   const styles = useThemedStyles(createStyles);
   const isRadio = trailing === 'radio';
   const accent = destructive ? theme.colors.danger : theme.colors.primary;
+  const isFilled = selected && !destructive;
 
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       android_ripple={{ color: theme.colors.ripple }}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed, disabled && styles.disabled]}
+      style={({ pressed }) => [styles.row, pressed && sharedStyles.pressed, disabled && sharedStyles.disabled]}
       accessibilityRole={isRadio ? 'radio' : 'button'}
       accessibilityState={isRadio ? { selected, disabled } : { disabled }}
       accessibilityLabel={[title, value, subtitle].filter((part) => part !== undefined).join(', ')}
     >
-      <View
-        style={[
-          styles.iconBox,
-          { backgroundColor: destructive ? theme.colors.dangerSoft : selected ? accent : theme.colors.primarySoft },
-        ]}
-      >
-        <Ionicons name={icon} size={20} color={selected && !destructive ? theme.colors.onPrimary : accent} />
-      </View>
+      <IconBadge
+        icon={icon}
+        color={isFilled ? theme.colors.onPrimary : accent}
+        backgroundColor={destructive ? theme.colors.dangerSoft : isFilled ? accent : theme.colors.primarySoft}
+      />
 
       <View style={styles.body}>
         <Text style={[styles.title, destructive && { color: theme.colors.danger }]}>{title}</Text>
@@ -107,32 +103,14 @@ export function SettingsRow({
 
 const createStyles = (theme: Theme) =>
   StyleSheet.create({
-    section: {
-      gap: 8,
-    },
-    sectionTitle: {
-      marginLeft: 4,
-      fontSize: 14,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
-    },
     card: {
-      borderRadius: theme.radius.lg,
-      backgroundColor: theme.colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: theme.colors.border,
+      ...cardStyle(theme),
       overflow: 'hidden',
     },
     divider: {
       height: StyleSheet.hairlineWidth,
       marginLeft: 66,
       backgroundColor: theme.colors.border,
-    },
-    footnote: {
-      marginHorizontal: 4,
-      fontSize: 12,
-      lineHeight: 17,
-      color: theme.colors.textSecondary,
     },
     row: {
       flexDirection: 'row',
@@ -141,19 +119,6 @@ const createStyles = (theme: Theme) =>
       minHeight: 60,
       paddingVertical: 12,
       paddingHorizontal: 14,
-    },
-    pressed: {
-      opacity: 0.85,
-    },
-    disabled: {
-      opacity: 0.45,
-    },
-    iconBox: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
     },
     body: {
       flex: 1,

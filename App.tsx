@@ -7,6 +7,7 @@ import { SalaryRepositoryImpl } from './src/data/repositories/SalaryRepositoryIm
 import { DialogProvider } from './src/presentation/context/DialogContext';
 import { PaymentProvider } from './src/presentation/context/PaymentContext';
 import { SalaryProvider } from './src/presentation/context/SalaryContext';
+import { SnackbarProvider } from './src/presentation/context/SnackbarContext';
 import { HomeScreen } from './src/presentation/screens/HomeScreen';
 import { ThemeProvider } from './src/presentation/theme/ThemeContext';
 
@@ -19,11 +20,13 @@ export default function App(): React.JSX.Element {
     <SafeAreaProvider>
       <ThemeProvider repository={appearanceRepository}>
         <DialogProvider>
-          <PaymentProvider repository={paymentRepository}>
-            <SalaryProvider repository={salaryRepository}>
-              <HomeScreen />
-            </SalaryProvider>
-          </PaymentProvider>
+          <SnackbarProvider>
+            <PaymentProvider repository={paymentRepository}>
+              <SalaryProvider repository={salaryRepository}>
+                <HomeScreen />
+              </SalaryProvider>
+            </PaymentProvider>
+          </SnackbarProvider>
         </DialogProvider>
       </ThemeProvider>
     </SafeAreaProvider>

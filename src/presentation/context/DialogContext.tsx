@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { DialogCard, type DialogContent } from '../components/DialogCard';
+import { DialogCard, type DialogContent } from '../components/ui/DialogCard';
 import { useBackHandler, useOverlayTransition } from '../hooks/useOverlay';
 import { getErrorMessage } from '../utils/errors';
 

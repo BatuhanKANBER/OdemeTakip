@@ -1,8 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { useThemedStyles } from '../theme/ThemeContext';
-import type { Theme } from '../theme/theme';
+import { useThemedStyles } from '../../theme/ThemeContext';
+import type { Theme } from '../../theme/theme';
 
 export interface SegmentOption<T extends string> {
   readonly value: T;

@@ -5,7 +5,6 @@ import React, {
   useEffect,
   useMemo,
   useReducer,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -28,6 +27,7 @@ import {
   type YearMonth,
 } from '../../domain/entities/Payment';
 import { PaymentNotFoundError, type IPaymentRepository } from '../../domain/repositories/IPaymentRepository';
+import { useIsMountedRef } from '../hooks/useIsMountedRef';
 import { getErrorMessage } from '../utils/errors';
 
 export type LoadStatus = 'idle' | 'loading' | 'success' | 'error';
@@ -50,7 +50,6 @@ export interface PaymentActionsContextValue {
   readonly reload: () => Promise<void>;
   readonly addPayment: (input: PaymentInput) => Promise<Payment>;
   readonly updatePayment: (id: string, changes: PaymentChanges) => Promise<Payment>;
-  readonly deletePayment: (id: string) => Promise<void>;
   readonly deletePayments: (ids: ReadonlyArray<string>) => Promise<void>;
   readonly clearPayments: () => Promise<void>;
   readonly restorePayments: (payments: ReadonlyArray<Payment>) => Promise<ReadonlyArray<Payment>>;
@@ -152,18 +151,14 @@ PaymentActionsContext.displayName = 'PaymentActionsContext';
 export function PaymentProvider({ repository, children }: PaymentProviderProps): React.JSX.Element {
   const [state, dispatch] = useReducer(paymentReducer, undefined, createInitialState);
   const today = useToday();
-  const isMountedRef = useRef(false);
+  const isMountedRef = useIsMountedRef();
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const safeDispatch = useCallback((action: PaymentAction) => {
-    if (isMountedRef.current) dispatch(action);
-  }, []);
+  const safeDispatch = useCallback(
+    (action: PaymentAction) => {
+      if (isMountedRef.current) dispatch(action);
+    },
+    [isMountedRef],
+  );
 
   const reload = useCallback(async (): Promise<void> => {
     safeDispatch({ type: 'LOAD_REQUESTED' });
@@ -198,14 +193,6 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
         if (error instanceof PaymentNotFoundError) safeDispatch({ type: 'PAYMENTS_REMOVED', ids: [id] });
         throw error;
       }
-    },
-    [repository, safeDispatch],
-  );
-
-  const deletePayment = useCallback(
-    async (id: string): Promise<void> => {
-      await repository.delete(id);
-      safeDispatch({ type: 'PAYMENTS_REMOVED', ids: [id] });
     },
     [repository, safeDispatch],
   );
@@ -274,7 +261,6 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
       reload,
       addPayment,
       updatePayment,
-      deletePayment,
       deletePayments,
       clearPayments,
       restorePayments,
@@ -288,7 +274,6 @@ export function PaymentProvider({ repository, children }: PaymentProviderProps):
       reload,
       addPayment,
       updatePayment,
-      deletePayment,
       deletePayments,
       clearPayments,
       restorePayments,

@@ -18,11 +18,9 @@ import {
   type PaymentInput,
   type PaymentStatus,
 } from '../../domain/entities/Payment';
-import {
-  PaymentNotFoundError,
-  PaymentPersistenceError,
-  type IPaymentRepository,
-} from '../../domain/repositories/IPaymentRepository';
+import { PersistenceError } from '../../domain/errors';
+import { PaymentNotFoundError, type IPaymentRepository } from '../../domain/repositories/IPaymentRepository';
+import { isRecord, isUnknownArray, parseJson } from '../storage/json';
 import type { EnumerableKeyValueStorage } from '../storage/KeyValueStorage';
 
 export interface PaymentRepositoryOptions {
@@ -68,14 +66,6 @@ const noop = (): void => undefined;
 
 const defaultGenerateId = (): string =>
   `pay_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isUnknownArray(value: unknown): value is ReadonlyArray<unknown> {
-  return Array.isArray(value);
-}
 
 function isIsoDateTime(value: unknown): value is IsoDateTime {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value));
@@ -202,7 +192,7 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
         const owned = keys.filter((key) => key === this.storageKey || key.startsWith(backupPrefix));
         if (owned.length > 0) await this.storage.multiRemove(owned);
       } catch (error) {
-        throw new PaymentPersistenceError('Ödemeler silinemedi. Lütfen tekrar deneyin.', error);
+        throw new PersistenceError('Ödemeler silinemedi. Tekrar dene.', error);
       }
       this.cache = [];
     });
@@ -249,7 +239,7 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
     try {
       raw = await this.storage.getItem(this.storageKey);
     } catch (error) {
-      throw new PaymentPersistenceError('Ödemeler okunamadı.', error);
+      throw new PersistenceError('Ödemeler okunamadı.', error);
     }
 
     if (raw === null) return [];
@@ -260,13 +250,7 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
   }
 
   private deserialize(raw: string): DeserializeResult {
-    let data: unknown;
-    try {
-      data = JSON.parse(raw);
-    } catch {
-      return { payments: [], isIntact: false };
-    }
-
+    const data = parseJson(raw);
     const items = isRecord(data) && data.version === STORE_VERSION ? data.payments : undefined;
     if (!isUnknownArray(items)) return { payments: [], isIntact: false };
 
@@ -295,7 +279,7 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
     try {
       await this.storage.setItem(this.storageKey, JSON.stringify(store));
     } catch (error) {
-      throw new PaymentPersistenceError('Ödemeler kaydedilemedi. Lütfen tekrar deneyin.', error);
+      throw new PersistenceError('Değişiklik kaydedilemedi. Tekrar dene.', error);
     }
   }
 
@@ -305,6 +289,6 @@ export class PaymentRepositoryImpl implements IPaymentRepository {
       const id = this.generateId();
       if (!existing.has(id)) return id;
     }
-    throw new PaymentPersistenceError('Benzersiz kimlik üretilemedi.', null);
+    throw new PersistenceError('Benzersiz kimlik üretilemedi.', null);
   }
 }

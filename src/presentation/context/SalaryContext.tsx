@@ -1,8 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import type { MinorUnits } from '../../domain/entities/Payment';
 import type { Salary } from '../../domain/entities/Salary';
 import type { ISalaryRepository } from '../../domain/repositories/ISalaryRepository';
+import { useIsMountedRef } from '../hooks/useIsMountedRef';
 import type { LoadStatus } from './PaymentContext';
 
 export interface SalaryContextValue {
@@ -23,10 +24,9 @@ SalaryContext.displayName = 'SalaryContext';
 export function SalaryProvider({ repository, children }: SalaryProviderProps): React.JSX.Element {
   const [salary, setSalary] = useState<Salary | null>(null);
   const [status, setStatus] = useState<LoadStatus>('loading');
-  const isMountedRef = useRef(false);
+  const isMountedRef = useIsMountedRef();
 
   useEffect(() => {
-    isMountedRef.current = true;
     repository
       .get()
       .then((stored) => {
@@ -37,10 +37,7 @@ export function SalaryProvider({ repository, children }: SalaryProviderProps): R
       .catch(() => {
         if (isMountedRef.current) setStatus('error');
       });
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, [repository]);
+  }, [repository, isMountedRef]);
 
   const saveSalary = useCallback(
     async (monthlyAmount: MinorUnits): Promise<Salary> => {
@@ -51,13 +48,13 @@ export function SalaryProvider({ repository, children }: SalaryProviderProps): R
       }
       return saved;
     },
-    [repository],
+    [repository, isMountedRef],
   );
 
   const clearSalary = useCallback(async (): Promise<void> => {
     await repository.clear();
     if (isMountedRef.current) setSalary(null);
-  }, [repository]);
+  }, [repository, isMountedRef]);
 
   const value = useMemo<SalaryContextValue>(
     () => ({ salary, status, saveSalary, clearSalary }),

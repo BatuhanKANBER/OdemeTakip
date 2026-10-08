@@ -2,7 +2,8 @@ import React from 'react';
 import { Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
-import { useTheme } from '../theme/ThemeContext';
+import { sharedStyles } from '../../theme/styles';
+import { useTheme } from '../../theme/ThemeContext';
 
 export type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -38,8 +39,8 @@ export function IconButton({
       style={({ pressed }) => [
         styles.base,
         { width: size, height: size, borderRadius: size / 2, backgroundColor },
-        pressed && styles.pressed,
-        disabled && styles.disabled,
+        pressed && sharedStyles.pressed,
+        disabled && sharedStyles.disabled,
         style,
       ]}
       accessibilityRole="button"
@@ -55,11 +56,5 @@ const styles = StyleSheet.create({
   base: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  disabled: {
-    opacity: 0.4,
   },
 });

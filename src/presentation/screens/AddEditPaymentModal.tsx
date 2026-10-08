@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useReducer, useRef } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -44,13 +43,21 @@ import {
   type YearMonth,
 } from '../../domain/entities/Payment';
 import { CategoryIcon } from '../components/CategoryIcon';
-import { IconButton } from '../components/IconButton';
-import { ScreenOverlay } from '../components/ScreenOverlay';
+import { AmountField } from '../components/ui/AmountField';
+import { Button } from '../components/ui/Button';
+import { Chip } from '../components/ui/Chip';
+import { IconBadge } from '../components/ui/IconBadge';
+import { IconButton } from '../components/ui/IconButton';
+import { InlineMessage } from '../components/ui/InlineMessage';
+import { ScreenHeader } from '../components/ui/ScreenHeader';
+import { ScreenOverlay } from '../components/ui/ScreenOverlay';
+import { Section } from '../components/ui/Section';
 import { useDialog } from '../context/DialogContext';
 import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
+import { cardStyle, useInputColors } from '../theme/styles';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import { formatLongDate, formatRelativeDay } from '../utils/format';
+import { formatRelativeDay, formatWeekdayDate } from '../utils/format';
 
 export interface PaymentSaveResult {
   readonly payment: Payment;
@@ -209,16 +216,9 @@ function buildSubmission(values: PaymentFormValues): {
   const errors = validatePaymentInput(input);
 
   if (amount !== null) return { input, errors };
-  return {
-    input,
-    errors: {
-      ...errors,
-      amount:
-        values.amountText.trim().length === 0
-          ? 'Tutar zorunludur.'
-          : 'Geçerli bir tutar girin (örn. 1.250,50).',
-    },
-  };
+  const amountError =
+    values.amountText.trim().length === 0 ? 'Tutar gerekli.' : 'Geçerli bir tutar gir (ör. 1.250,50).';
+  return { input, errors: { ...errors, amount: amountError } };
 }
 
 function buildQuickDates(today: IsoDate, dueDate: IsoDate, fallbackMonth: YearMonth): ReadonlyArray<QuickDate> {
@@ -235,17 +235,12 @@ function buildQuickDates(today: IsoDate, dueDate: IsoDate, fallbackMonth: YearMo
 // Form
 // ---------------------------------------------------------------------------
 
-interface PaymentFormProps {
-  readonly payment: Payment | null;
-  readonly defaultMonth: YearMonth;
-  readonly onClose: () => void;
-  readonly onSaved: (result: PaymentSaveResult) => void;
-  readonly onRequestDelete: (payment: Payment) => void;
-}
+type PaymentFormProps = Omit<AddEditPaymentModalProps, 'visible'>;
 
 function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete }: PaymentFormProps): React.JSX.Element {
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const inputColors = useInputColors();
   const { today } = usePaymentState();
   const { addPayment, updatePayment } = usePaymentActions();
   const { showError } = useDialog();
@@ -256,6 +251,7 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
   const isEditing = payment !== null;
   const isPaid = values.status === 'PAID';
   const showSuggestions = !isEditing && values.name.trim().length === 0;
+  const dueDateLabel = formatWeekdayDate(values.dueDate);
 
   const quickDates = useMemo(
     () => buildQuickDates(today, values.dueDate, defaultMonth),
@@ -267,9 +263,7 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
   }, []);
 
   const handleDateChange = useCallback(
-    (_event: DateTimePickerChangeEvent, date: Date) => {
-      setField('dueDate', toIsoDate(date));
-    },
+    (_event: DateTimePickerChangeEvent, date: Date) => setField('dueDate', toIsoDate(date)),
     [setField],
   );
 
@@ -298,9 +292,7 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
     dispatch({ type: 'SUBMIT_STARTED' });
     try {
       const saved =
-        payment === null
-          ? await addPayment(submission.input)
-          : await updatePayment(payment.id, submission.input);
+        payment === null ? await addPayment(submission.input) : await updatePayment(payment.id, submission.input);
       dispatch({ type: 'SUBMIT_FINISHED' });
       onClose();
       onSaved({ payment: saved, mode: payment === null ? 'created' : 'updated' });
@@ -318,49 +310,29 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
     if (!isSubmitting) void submit();
   }, [isSubmitting, submit]);
 
-  const handleDelete = useCallback(() => {
-    if (payment !== null) onRequestDelete(payment);
-  }, [payment, onRequestDelete]);
-
-  const togglePaid = useCallback(() => {
-    setField('status', isPaid ? 'PENDING' : 'PAID');
-  }, [isPaid, setField]);
-
-  const inputColors = {
-    placeholderTextColor: theme.colors.textMuted,
-    selectionColor: theme.colors.primarySoft,
-    cursorColor: theme.colors.primary,
-    keyboardAppearance: theme.scheme,
-  } as const;
+  const togglePaid = useCallback(() => setField('status', isPaid ? 'PENDING' : 'PAID'), [isPaid, setField]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
-        <View style={styles.header}>
-          <IconButton
-            icon="close"
-            onPress={onClose}
-            accessibilityLabel="Kapat"
-            backgroundColor={theme.colors.surfaceMuted}
-            size={40}
-          />
-          <Text style={styles.headerTitle} accessibilityRole="header">
-            {isEditing ? 'Ödemeyi Düzenle' : 'Yeni Ödeme'}
-          </Text>
-          {isEditing ? (
-            <IconButton
-              icon="trash-outline"
-              onPress={handleDelete}
-              disabled={isSubmitting}
-              accessibilityLabel="Ödemeyi sil"
-              color={theme.colors.danger}
-              backgroundColor={theme.colors.dangerSoft}
-              size={40}
-            />
-          ) : (
-            <View style={styles.headerSpacer} />
-          )}
-        </View>
+        <ScreenHeader
+          title={isEditing ? 'Ödemeyi düzenle' : 'Yeni ödeme'}
+          onBack={onClose}
+          backIcon="close"
+          trailing={
+            payment === null ? null : (
+              <IconButton
+                icon="trash-outline"
+                onPress={() => onRequestDelete(payment)}
+                disabled={isSubmitting}
+                accessibilityLabel="Ödemeyi sil"
+                color={theme.colors.danger}
+                backgroundColor={theme.colors.dangerSoft}
+                size={40}
+              />
+            )
+          }
+        />
 
         <ScrollView
           style={styles.flex}
@@ -369,35 +341,26 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
           keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
-          <View style={[styles.amountCard, errors.amount !== undefined && styles.cardError]}>
-            <Text style={styles.amountLabel}>Tutar</Text>
-            <View style={styles.amountRow}>
-              <TextInput
-                value={values.amountText}
-                onChangeText={(text) => setField('amountText', text)}
-                placeholder="0,00"
-                keyboardType="decimal-pad"
-                returnKeyType="next"
-                submitBehavior="submit"
-                onSubmitEditing={() => nameInputRef.current?.focus()}
-                editable={!isSubmitting}
-                style={styles.amountInput}
-                accessibilityLabel="Tutar, Türk lirası"
-                {...inputColors}
-              />
-              <Text style={styles.currency}>₺</Text>
-            </View>
-            {errors.amount !== undefined ? <FieldError message={errors.amount} /> : null}
-          </View>
+          <AmountField
+            label="Tutar"
+            value={values.amountText}
+            onChangeText={(text) => setField('amountText', text)}
+            error={errors.amount}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => nameInputRef.current?.focus()}
+            editable={!isSubmitting}
+            accessibilityLabel="Tutar, Türk lirası"
+          />
 
-          <Section title="Ödeme adı">
-            <View style={[styles.inputWrapper, errors.name !== undefined && styles.cardError]}>
+          <Section title="Ad">
+            <View style={[styles.inputWrapper, errors.name !== undefined && styles.fieldError]}>
               <Ionicons name="create-outline" size={20} color={theme.colors.textSecondary} />
               <TextInput
                 ref={nameInputRef}
                 value={values.name}
                 onChangeText={(text) => setField('name', text)}
-                placeholder="Örn. Elektrik faturası"
+                placeholder="Ör. Elektrik"
                 maxLength={PAYMENT_NAME_MAX_LENGTH}
                 autoCapitalize="sentences"
                 returnKeyType="done"
@@ -407,24 +370,20 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
                 {...inputColors}
               />
             </View>
-            {errors.name !== undefined ? <FieldError message={errors.name} /> : null}
+            {errors.name === undefined ? null : <InlineMessage tone="error">{errors.name}</InlineMessage>}
             {showSuggestions ? (
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={styles.suggestions}
+                contentContainerStyle={styles.chipRow}
               >
                 {NAME_SUGGESTIONS.map((suggestion) => (
-                  <Pressable
+                  <Chip
                     key={suggestion.name}
+                    label={suggestion.name}
                     onPress={() => dispatch({ type: 'SUGGESTION_APPLIED', suggestion })}
-                    style={({ pressed }) => [styles.suggestionChip, pressed && styles.pressed]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${suggestion.name} öner`}
-                  >
-                    <Text style={styles.suggestionText}>{suggestion.name}</Text>
-                  </Pressable>
+                  />
                 ))}
               </ScrollView>
             ) : null}
@@ -446,59 +405,42 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
                     accessibilityLabel={PAYMENT_CATEGORY_LABELS[category]}
                   >
                     <CategoryIcon category={category} size={36} />
-                    <Text
-                      style={[styles.categoryLabel, isSelected && styles.categoryLabelSelected]}
-                      numberOfLines={1}
-                    >
+                    <Text style={[styles.categoryLabel, isSelected && styles.categoryLabelSelected]} numberOfLines={1}>
                       {PAYMENT_CATEGORY_LABELS[category]}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
-            {errors.category !== undefined ? <FieldError message={errors.category} /> : null}
+            {errors.category === undefined ? null : <InlineMessage tone="error">{errors.category}</InlineMessage>}
           </Section>
 
-          <Section title="Son ödeme tarihi">
+          <Section title="Son ödeme">
             <Pressable
               onPress={openDatePicker}
               disabled={isSubmitting}
               android_ripple={{ color: theme.colors.ripple }}
-              style={[styles.rowCard, errors.dueDate !== undefined && styles.cardError]}
+              style={[styles.rowCard, errors.dueDate !== undefined && styles.fieldError]}
               accessibilityRole="button"
-              accessibilityLabel={`Son ödeme tarihi ${formatLongDate(values.dueDate)}. Değiştirmek için dokunun.`}
+              accessibilityLabel={`Son ödeme ${dueDateLabel}. Değiştirmek için dokun.`}
             >
-              <View style={styles.rowIcon}>
-                <Ionicons name="calendar" size={20} color={theme.colors.primary} />
-              </View>
-              <View style={styles.rowBody}>
-                <Text style={styles.rowTitle}>{formatLongDate(values.dueDate)}</Text>
+              <IconBadge icon="calendar" color={theme.colors.primary} backgroundColor={theme.colors.primarySoft} />
+              <View style={styles.flex}>
+                <Text style={styles.rowTitle}>{dueDateLabel}</Text>
                 <Text style={styles.rowSubtitle}>{formatRelativeDay(values.dueDate, today)}</Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={theme.colors.textMuted} />
             </Pressable>
-            <View style={styles.quickDates}>
-              {quickDates.map((quick) => {
-                const isSelected = quick.value === values.dueDate;
-                return (
-                  <Pressable
-                    key={quick.label}
-                    onPress={() => setField('dueDate', quick.value)}
-                    disabled={isSubmitting}
-                    style={({ pressed }) => [
-                      styles.quickChip,
-                      isSelected && styles.quickChipSelected,
-                      pressed && styles.pressed,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: isSelected }}
-                  >
-                    <Text style={[styles.quickChipText, isSelected && styles.quickChipTextSelected]}>
-                      {quick.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+            <View style={styles.chipWrap}>
+              {quickDates.map((quick) => (
+                <Chip
+                  key={quick.label}
+                  label={quick.label}
+                  selected={quick.value === values.dueDate}
+                  onPress={() => setField('dueDate', quick.value)}
+                  disabled={isSubmitting}
+                />
+              ))}
             </View>
             {Platform.OS === 'ios' && isIosDatePickerVisible ? (
               <DateTimePicker
@@ -511,29 +453,24 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
                 onValueChange={handleDateChange}
               />
             ) : null}
-            {errors.dueDate !== undefined ? <FieldError message={errors.dueDate} /> : null}
+            {errors.dueDate === undefined ? null : <InlineMessage tone="error">{errors.dueDate}</InlineMessage>}
           </Section>
 
           <Pressable
             onPress={togglePaid}
             disabled={isSubmitting}
             android_ripple={{ color: theme.colors.ripple }}
-            style={[styles.rowCard, styles.statusCard, isPaid && styles.statusCardActive]}
+            style={[styles.rowCard, isPaid && styles.paidCard]}
             accessibilityRole="switch"
             accessibilityState={{ checked: isPaid, disabled: isSubmitting }}
-            accessibilityLabel="Ödendi olarak işaretle"
+            accessibilityLabel="Ödendi"
           >
-            <View style={[styles.rowIcon, { backgroundColor: isPaid ? theme.colors.success : theme.colors.surfaceMuted }]}>
-              <Ionicons
-                name="checkmark"
-                size={20}
-                color={isPaid ? theme.colors.onSuccess : theme.colors.textSecondary}
-              />
-            </View>
-            <View style={styles.rowBody}>
-              <Text style={styles.rowTitle}>Ödendi olarak işaretle</Text>
-              <Text style={styles.rowSubtitle}>{isPaid ? 'Bu ödeme tamamlandı' : 'Ödemeyi yaptıysan aç'}</Text>
-            </View>
+            <IconBadge
+              icon="checkmark"
+              color={isPaid ? theme.colors.onSuccess : theme.colors.textSecondary}
+              backgroundColor={isPaid ? theme.colors.success : theme.colors.surfaceMuted}
+            />
+            <Text style={[styles.flex, styles.rowTitle]}>Ödendi</Text>
             <Switch
               value={isPaid}
               onValueChange={togglePaid}
@@ -547,52 +484,10 @@ function PaymentForm({ payment, defaultMonth, onClose, onSaved, onRequestDelete 
         </ScrollView>
 
         <View style={styles.footer}>
-          <Pressable
-            onPress={handleSubmit}
-            disabled={isSubmitting}
-            android_ripple={{ color: theme.colors.rippleOnPrimary }}
-            style={({ pressed }) => [styles.primaryButton, (pressed || isSubmitting) && styles.pressed]}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color={theme.colors.onPrimary} />
-            ) : (
-              <>
-                <Ionicons name="checkmark-circle" size={22} color={theme.colors.onPrimary} />
-                <Text style={styles.primaryButtonText}>{isEditing ? 'Değişiklikleri Kaydet' : 'Ödemeyi Kaydet'}</Text>
-              </>
-            )}
-          </Pressable>
+          <Button label="Kaydet" icon="checkmark-circle" size="lg" onPress={handleSubmit} loading={isSubmitting} />
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
-  );
-}
-
-interface SectionProps {
-  readonly title: string;
-  readonly children: React.ReactNode;
-}
-
-function Section({ title, children }: SectionProps): React.JSX.Element {
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-function FieldError({ message }: { readonly message: string }): React.JSX.Element {
-  const { theme } = useTheme();
-  const styles = useThemedStyles(createStyles);
-  return (
-    <View style={styles.errorRow} accessibilityLiveRegion="polite">
-      <Ionicons name="alert-circle" size={16} color={theme.colors.danger} />
-      <Text style={styles.errorText}>{message}</Text>
-    </View>
   );
 }
 
@@ -600,23 +495,10 @@ function FieldError({ message }: { readonly message: string }): React.JSX.Elemen
 // Modal
 // ---------------------------------------------------------------------------
 
-export function AddEditPaymentModal({
-  visible,
-  payment,
-  defaultMonth,
-  onClose,
-  onSaved,
-  onRequestDelete,
-}: AddEditPaymentModalProps): React.JSX.Element | null {
+export function AddEditPaymentModal({ visible, ...formProps }: AddEditPaymentModalProps): React.JSX.Element | null {
   return (
-    <ScreenOverlay visible={visible} onClose={onClose} from="bottom">
-      <PaymentForm
-        payment={payment}
-        defaultMonth={defaultMonth}
-        onClose={onClose}
-        onSaved={onSaved}
-        onRequestDelete={onRequestDelete}
-      />
+    <ScreenOverlay visible={visible} onClose={formProps.onClose} from="bottom">
+      <PaymentForm {...formProps} />
     </ScreenOverlay>
   );
 }
@@ -630,85 +512,23 @@ const createStyles = (theme: Theme) =>
       flex: 1,
       backgroundColor: theme.colors.background,
     },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-    },
-    headerTitle: {
-      flex: 1,
-      textAlign: 'center',
-      fontSize: 18,
-      fontWeight: '700',
-      color: theme.colors.textPrimary,
-    },
-    headerSpacer: {
-      width: 40,
-    },
     content: {
       paddingHorizontal: 20,
-      paddingTop: 8,
+      paddingTop: 4,
       paddingBottom: 24,
       gap: 22,
     },
-    amountCard: {
-      alignItems: 'center',
-      paddingVertical: 20,
-      paddingHorizontal: 16,
-      borderRadius: theme.radius.xl,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    amountLabel: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: theme.colors.textSecondary,
-    },
-    amountRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 4,
-    },
-    amountInput: {
-      minWidth: 60,
-      maxWidth: '85%',
-      paddingVertical: 4,
-      textAlign: 'center',
-      fontSize: 40,
-      fontWeight: '800',
-      letterSpacing: -0.5,
-      color: theme.colors.textPrimary,
-    },
-    currency: {
-      marginLeft: 6,
-      fontSize: 32,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
-    },
-    cardError: {
+    fieldError: {
       borderColor: theme.colors.danger,
     },
-    section: {
-      gap: 10,
-    },
-    sectionTitle: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
-    },
     inputWrapper: {
+      ...cardStyle(theme),
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
       minHeight: 54,
       paddingHorizontal: 14,
-      borderRadius: theme.radius.lg,
       borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
     },
     textInput: {
       flex: 1,
@@ -716,20 +536,14 @@ const createStyles = (theme: Theme) =>
       fontSize: 16,
       color: theme.colors.textPrimary,
     },
-    suggestions: {
+    chipRow: {
       gap: 8,
       paddingRight: 8,
     },
-    suggestionChip: {
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: theme.radius.pill,
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    suggestionText: {
-      fontSize: 14,
-      fontWeight: '500',
-      color: theme.colors.textPrimary,
+    chipWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
     },
     categoryGrid: {
       flexDirection: 'row',
@@ -738,15 +552,13 @@ const createStyles = (theme: Theme) =>
       rowGap: 10,
     },
     categoryTile: {
+      ...cardStyle(theme),
       width: '31.5%',
       alignItems: 'center',
       gap: 8,
       paddingVertical: 14,
       paddingHorizontal: 6,
-      borderRadius: theme.radius.lg,
       borderWidth: 1.5,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
       overflow: 'hidden',
     },
     categoryTileSelected: {
@@ -763,27 +575,18 @@ const createStyles = (theme: Theme) =>
       color: theme.colors.textPrimary,
     },
     rowCard: {
+      ...cardStyle(theme),
       flexDirection: 'row',
       alignItems: 'center',
       gap: 12,
       paddingVertical: 14,
       paddingHorizontal: 14,
-      borderRadius: theme.radius.lg,
       borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
       overflow: 'hidden',
     },
-    rowIcon: {
-      width: 40,
-      height: 40,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.primarySoft,
-    },
-    rowBody: {
-      flex: 1,
+    paidCard: {
+      borderColor: theme.colors.success,
+      backgroundColor: theme.colors.successSoft,
     },
     rowTitle: {
       fontSize: 16,
@@ -795,73 +598,11 @@ const createStyles = (theme: Theme) =>
       fontSize: 13,
       color: theme.colors.textSecondary,
     },
-    quickDates: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
-    quickChip: {
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: theme.radius.pill,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surface,
-    },
-    quickChipSelected: {
-      borderColor: theme.colors.primary,
-      backgroundColor: theme.colors.primarySoft,
-    },
-    quickChipText: {
-      fontSize: 13,
-      fontWeight: '600',
-      color: theme.colors.textSecondary,
-    },
-    quickChipTextSelected: {
-      color: theme.colors.primary,
-    },
-    statusCard: {
-      marginTop: 2,
-    },
-    statusCardActive: {
-      borderColor: theme.colors.success,
-      backgroundColor: theme.colors.successSoft,
-    },
-    errorRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      marginTop: 2,
-    },
-    errorText: {
-      flexShrink: 1,
-      fontSize: 13,
-      color: theme.colors.danger,
-    },
     footer: {
       paddingHorizontal: 20,
-      paddingTop: 12,
-      paddingBottom: 12,
+      paddingVertical: 12,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: theme.colors.border,
       backgroundColor: theme.colors.background,
-    },
-    primaryButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 8,
-      minHeight: 54,
-      borderRadius: theme.radius.lg,
-      backgroundColor: theme.colors.primary,
-      overflow: 'hidden',
-    },
-    primaryButtonText: {
-      fontSize: 16,
-      fontWeight: '700',
-      color: theme.colors.onPrimary,
-    },
-    pressed: {
-      opacity: 0.8,
     },
   });

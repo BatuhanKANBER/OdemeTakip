@@ -1,3 +1,4 @@
+import { DomainError } from '../errors';
 import { PAYMENT_AMOUNT_MAX, type IsoDateTime, type MinorUnits, type MonthlySummary } from './Payment';
 
 export interface Salary {
@@ -26,17 +27,11 @@ export interface SalaryBreakdown {
 
 export const SALARY_LOAD_THRESHOLDS = { tight: 0.5, critical: 0.8 } as const;
 
-export class SalaryValidationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SalaryValidationError';
-    Object.setPrototypeOf(this, new.target.prototype);
-  }
-}
+export class SalaryValidationError extends DomainError {}
 
 export function validateSalaryInput({ monthlyAmount }: SalaryInput): string | null {
-  if (!Number.isSafeInteger(monthlyAmount) || monthlyAmount <= 0) return 'Maaş sıfırdan büyük olmalıdır.';
-  if (monthlyAmount > PAYMENT_AMOUNT_MAX) return 'Maaş izin verilen üst sınırı aşıyor.';
+  if (!Number.isSafeInteger(monthlyAmount) || monthlyAmount <= 0) return 'Maaş sıfırdan büyük olmalı.';
+  if (monthlyAmount > PAYMENT_AMOUNT_MAX) return 'Tutar çok yüksek.';
   return null;
 }
 

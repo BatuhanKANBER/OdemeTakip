@@ -1,10 +1,11 @@
 import React from 'react';
 import { Animated, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
 
-import type { DialogTone } from '../context/DialogContext';
-import { useTheme, useThemedStyles } from '../theme/ThemeContext';
-import type { Theme } from '../theme/theme';
+import type { DialogTone } from '../../context/DialogContext';
+import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
+import type { Theme } from '../../theme/theme';
+import { Button } from './Button';
+import { IconBadge } from './IconBadge';
 import type { IoniconName } from './IconButton';
 
 export interface DialogContent {
@@ -24,14 +25,20 @@ export interface DialogCardProps {
   readonly onCancel: () => void;
 }
 
-const TONE_ICONS: Readonly<Record<DialogTone, IoniconName>> = {
-  info: 'information-circle',
-  warning: 'alert-circle',
-  danger: 'trash',
-};
-
 const MAX_WIDTH = 400;
 const SIDE_MARGIN = 24;
+
+function getToneVisual(theme: Theme, tone: DialogTone, isAlert: boolean): { icon: IoniconName; color: string; soft: string } {
+  switch (tone) {
+    case 'danger':
+      // Hata bildiriminde çöp kutusu yerine uyarı ikonu.
+      return { icon: isAlert ? 'alert-circle' : 'trash', color: theme.colors.danger, soft: theme.colors.dangerSoft };
+    case 'warning':
+      return { icon: 'alert-circle', color: theme.colors.warning, soft: theme.colors.warningSoft };
+    case 'info':
+      return { icon: 'information-circle', color: theme.colors.primary, soft: theme.colors.primarySoft };
+  }
+}
 
 export function DialogCard({ content, progress, isInteractive, onConfirm, onCancel }: DialogCardProps): React.JSX.Element {
   const { theme } = useTheme();
@@ -40,20 +47,7 @@ export function DialogCard({ content, progress, isInteractive, onConfirm, onCanc
 
   const { title, message, tone, confirmLabel, cancelLabel } = content;
   const isAlert = cancelLabel === null;
-  // Bilgi diyaloğunda hata gösteriliyorsa çöp kutusu yerine uyarı ikonu daha doğru.
-  const icon = tone === 'danger' && isAlert ? 'alert-circle' : TONE_ICONS[tone];
-
-  const toneColors = {
-    info: { soft: theme.colors.primarySoft, strong: theme.colors.primary, onStrong: theme.colors.onPrimary },
-    warning: { soft: theme.colors.warningSoft, strong: theme.colors.primary, onStrong: theme.colors.onPrimary },
-    danger: { soft: theme.colors.dangerSoft, strong: theme.colors.danger, onStrong: theme.colors.onDanger },
-  }[tone];
-  const iconColor = tone === 'warning' ? theme.colors.warning : toneColors.strong;
-  // Bilgi diyaloğunun tek düğmesi her zaman ana renktedir; kırmızı yalnızca yıkıcı onaylarda.
-  const confirmColors = isAlert
-    ? { background: theme.colors.primary, text: theme.colors.onPrimary }
-    : { background: toneColors.strong, text: toneColors.onStrong };
-
+  const visual = getToneVisual(theme, tone, isAlert);
   const scale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
 
   return (
@@ -73,42 +67,21 @@ export function DialogCard({ content, progress, isInteractive, onConfirm, onCanc
           accessibilityRole="alert"
           accessibilityLiveRegion="assertive"
         >
-          <View style={[styles.iconCircle, { backgroundColor: toneColors.soft }]}>
-            <Ionicons name={icon} size={28} color={iconColor} />
-          </View>
-
+          <IconBadge icon={visual.icon} size={56} shape="circle" color={visual.color} backgroundColor={visual.soft} />
           <Text style={styles.title} accessibilityRole="header">
             {title}
           </Text>
           {message === undefined ? null : <Text style={styles.message}>{message}</Text>}
 
           <View style={styles.actions}>
-            {isAlert ? null : (
-              <Pressable
-                onPress={onCancel}
-                android_ripple={{ color: theme.colors.ripple }}
-                style={({ pressed }) => [styles.button, styles.cancelButton, pressed && styles.pressed]}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.buttonText, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-                  {cancelLabel}
-                </Text>
-              </Pressable>
-            )}
-            <Pressable
+            {isAlert ? null : <Button label={cancelLabel} onPress={onCancel} variant="secondary" style={styles.action} />}
+            <Button
+              label={confirmLabel}
               onPress={onConfirm}
-              android_ripple={{ color: theme.colors.rippleOnPrimary }}
-              style={({ pressed }) => [
-                styles.button,
-                { backgroundColor: confirmColors.background },
-                pressed && styles.pressed,
-              ]}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.buttonText, { color: confirmColors.text }]} numberOfLines={1}>
-                {confirmLabel}
-              </Text>
-            </Pressable>
+              // Kırmızı yalnızca yıkıcı onaylarda; bilgi diyaloğunun tek düğmesi ana renkte.
+              variant={tone === 'danger' && !isAlert ? 'danger' : 'primary'}
+              style={styles.action}
+            />
           </View>
         </Animated.View>
       </View>
@@ -140,15 +113,8 @@ const createStyles = (theme: Theme) =>
       shadowRadius: 24,
       shadowOffset: { width: 0, height: 12 },
     },
-    iconCircle: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: 14,
-    },
     title: {
+      marginTop: 14,
       fontSize: 19,
       fontWeight: '800',
       lineHeight: 25,
@@ -168,23 +134,8 @@ const createStyles = (theme: Theme) =>
       gap: 10,
       marginTop: 22,
     },
-    button: {
+    action: {
       flex: 1,
-      minHeight: 50,
-      alignItems: 'center',
-      justifyContent: 'center',
       paddingHorizontal: 12,
-      borderRadius: theme.radius.lg,
-      overflow: 'hidden',
-    },
-    cancelButton: {
-      backgroundColor: theme.colors.surfaceMuted,
-    },
-    buttonText: {
-      fontSize: 16,
-      fontWeight: '700',
-    },
-    pressed: {
-      opacity: 0.85,
     },
   });

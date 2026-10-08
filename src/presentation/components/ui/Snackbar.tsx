@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text } from 'react-native';
 
-import { useThemedStyles } from '../theme/ThemeContext';
-import type { Theme } from '../theme/theme';
+import { sharedStyles } from '../../theme/styles';
+import { useThemedStyles } from '../../theme/ThemeContext';
+import type { Theme } from '../../theme/theme';
 
 export interface SnackbarMessage {
   readonly id: number;
@@ -70,7 +71,7 @@ export function Snackbar({ message, onDismiss, bottomOffset }: SnackbarProps): R
         <Pressable
           onPress={handleAction}
           hitSlop={8}
-          style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.action, pressed && sharedStyles.pressed]}
           accessibilityRole="button"
         >
           <Text style={styles.actionText}>{rendered.actionLabel}</Text>
@@ -116,8 +117,5 @@ const createStyles = (theme: Theme) =>
       fontSize: 14,
       fontWeight: '700',
       color: theme.colors.snackbarAction,
-    },
-    pressed: {
-      opacity: 0.7,
     },
   });

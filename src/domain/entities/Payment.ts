@@ -1,3 +1,5 @@
+import { DomainError } from '../errors';
+
 export type PaymentStatus = 'PENDING' | 'PAID';
 
 export type PaymentCategory =
@@ -90,11 +92,6 @@ export const PAYMENT_CATEGORIES: ReadonlyArray<PaymentCategory> = [
   'OTHER',
 ];
 
-export const PAYMENT_STATUS_LABELS: Readonly<Record<PaymentStatus, string>> = {
-  PENDING: 'Bekliyor',
-  PAID: 'Ödendi',
-};
-
 export const PAYMENT_CATEGORY_LABELS: Readonly<Record<PaymentCategory, string>> = {
   UTILITY: 'Fatura',
   RENT: 'Kira',
@@ -110,17 +107,15 @@ export const PAYMENT_CATEGORY_LABELS: Readonly<Record<PaymentCategory, string>> 
 export const PAYMENT_NAME_MAX_LENGTH = 60;
 export const PAYMENT_AMOUNT_MAX: MinorUnits = 100_000_000_000;
 
-export class PaymentValidationError extends Error {
+export class PaymentValidationError extends DomainError {
   readonly errors: PaymentValidationErrors;
 
   constructor(errors: PaymentValidationErrors) {
     const messages = Object.values(errors).filter(
       (message): message is string => typeof message === 'string',
     );
-    super(messages.length > 0 ? messages.join('\n') : 'Geçersiz ödeme bilgisi.');
-    this.name = 'PaymentValidationError';
+    super(messages.length > 0 ? messages.join('\n') : 'Ödeme bilgileri geçersiz.');
     this.errors = errors;
-    Object.setPrototypeOf(this, new.target.prototype);
   }
 }
 
@@ -176,11 +171,6 @@ export function toIsoDate(date: Date): IsoDate {
 export function parseIsoDate(value: IsoDate): Date | null {
   const parts = parseDateParts(value);
   return parts === null ? null : new Date(parts.year, parts.month - 1, parts.day);
-}
-
-export function formatDisplayDate(value: IsoDate): string {
-  const parts = parseDateParts(value);
-  return parts === null ? value : `${pad(parts.day)}.${pad(parts.month)}.${parts.year}`;
 }
 
 export function daysBetween(from: IsoDate, to: IsoDate): number | null {
@@ -291,20 +281,20 @@ export function validatePaymentInput(input: PaymentInput): PaymentValidationErro
   const name = input.name.trim();
 
   if (name.length === 0) {
-    errors.name = 'Ödeme adı zorunludur.';
+    errors.name = 'Ödeme adı gerekli.';
   } else if (name.length > PAYMENT_NAME_MAX_LENGTH) {
-    errors.name = `Ödeme adı en fazla ${PAYMENT_NAME_MAX_LENGTH} karakter olabilir.`;
+    errors.name = `En fazla ${PAYMENT_NAME_MAX_LENGTH} karakter.`;
   }
 
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
-    errors.amount = 'Tutar sıfırdan büyük olmalıdır.';
+    errors.amount = 'Tutar sıfırdan büyük olmalı.';
   } else if (input.amount > PAYMENT_AMOUNT_MAX) {
-    errors.amount = 'Tutar izin verilen üst sınırı aşıyor.';
+    errors.amount = 'Tutar çok yüksek.';
   }
 
-  if (!isValidIsoDate(input.dueDate)) errors.dueDate = 'Geçerli bir son ödeme tarihi seçin.';
-  if (!isPaymentCategory(input.category)) errors.category = 'Geçerli bir kategori seçin.';
-  if (!isPaymentStatus(input.status)) errors.status = 'Geçerli bir ödeme durumu seçin.';
+  if (!isValidIsoDate(input.dueDate)) errors.dueDate = 'Bir tarih seç.';
+  if (!isPaymentCategory(input.category)) errors.category = 'Bir kategori seç.';
+  if (!isPaymentStatus(input.status)) errors.status = 'Bir durum seç.';
 
   return errors;
 }

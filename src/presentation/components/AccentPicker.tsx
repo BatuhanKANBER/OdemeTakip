@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { THEME_ACCENTS, type ThemeAccent } from '../../domain/entities/Appearance';
 import { THEME_ACCENT_LABELS } from '../theme/appearanceMeta';
+import { sharedStyles } from '../theme/styles';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { getTheme, type Theme } from '../theme/theme';
 
@@ -29,7 +30,7 @@ export function AccentPicker({ value, onChange }: AccentPickerProps): React.JSX.
             key={accent}
             onPress={() => onChange(accent)}
             hitSlop={4}
-            style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.item, pressed && sharedStyles.pressed]}
             accessibilityRole="radio"
             accessibilityState={{ selected: isSelected }}
             accessibilityLabel={`${THEME_ACCENT_LABELS[accent]} tema rengi`}
@@ -66,9 +67,6 @@ const createStyles = (theme: Theme) =>
       flex: 1,
       alignItems: 'center',
       gap: 8,
-    },
-    pressed: {
-      opacity: 0.75,
     },
     ring: {
       padding: 3,

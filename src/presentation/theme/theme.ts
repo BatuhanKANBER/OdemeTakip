@@ -220,3 +220,19 @@ export function withAlpha(hex: string, alpha: number): string {
   const [r, g, b] = [match[1], match[2], match[3]].map((channel) => parseInt(channel ?? '0', 16));
   return `rgba(${r ?? 0}, ${g ?? 0}, ${b ?? 0}, ${alpha})`;
 }
+
+/** Anlamsal renk tonu: durum etiketleri, bölüm noktaları vb. */
+export type Tone = 'neutral' | 'success' | 'warning' | 'danger';
+
+export function toneColor(theme: Theme, tone: Tone): string {
+  switch (tone) {
+    case 'neutral':
+      return theme.colors.textSecondary;
+    case 'success':
+      return theme.colors.success;
+    case 'warning':
+      return theme.colors.warning;
+    case 'danger':
+      return theme.colors.danger;
+  }
+}
