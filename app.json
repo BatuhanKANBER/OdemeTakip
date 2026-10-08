@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "OdemeTakip",
+    "slug": "odemetakip",
+    "owner": "batuhankanber",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.batuhankanber.odemetakip",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "@react-native-community/datetimepicker",
+      [
+        "./plugins/withAndroidAccentColor",
+        {
+          "light": "#1E1C19",
+          "dark": "#ECE8E0"
+        }
+      ],
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "6e69754e-6a59-416d-b305-8d3e6deb014f"
+      }
+    }
+  }
+}
