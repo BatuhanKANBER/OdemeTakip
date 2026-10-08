@@ -26,11 +26,11 @@ Fatura, kira, kredi kartı ve taksitler: ne ödendi, ne kaldı, maaşının ne k
     </td>
     <td>
 
-1. QR kodu telefonunun kamerasıyla okut ya da [kurulum sayfasını aç](https://expo.dev/accounts/batuhankanber/projects/odemetakip/builds/43d97cdd-e3d9-4854-b304-255d341ef385).
+1. QR kodu telefonunun kamerasıyla okut ya da [kurulum sayfasını aç](https://expo.dev/accounts/batuhankanber/projects/odemetakip/builds/87840d1a-1464-46e4-8d3e-5ff7fd660204).
 2. **Install**'a dokun ve APK'yı indir.
 3. İstenirse tarayıcına "bilinmeyen uygulamaları yükleme" izni ver.
 
-**Sürüm** 1.0.0 (build 5) · **Gereksinim** Android 7.0 ve üzeri
+**Sürüm** 1.0.0 (build 6) · **Boyut** 17,7 MB · **Gereksinim** Android 7.0 ve üzeri
 
 </td>
   </tr>
@@ -158,6 +158,12 @@ Build'ler [EAS Build](https://docs.expo.dev/build/introduction/) ile alınır. A
 ```bash
 npx eas-cli build -p android --profile production   # imzalı APK, dahili dağıtım
 ```
+
+APK'yı küçük tutmak için `expo-build-properties` ile şu ayarlar açıktır:
+
+- **Yalnızca ARM mimarileri** (`arm64-v8a`, `armeabi-v7a`). Telefonların neredeyse tamamı ARM işlemcilidir; x86 kütüphaneleri pratikte yalnızca emülatörlerde kullanılır. Geliştirme derlemesi bağlı cihazın mimarisine göre derlendiği için x86 emülatörlerde de çalışır. x86 bir emülatörde release derlemesi denemek için `buildArchs` listesine `x86_64` eklenmelidir.
+- **R8 ile kod küçültme** ve kullanılmayan kaynakların temizlenmesi.
+- **Sıkıştırılmış native kütüphaneler** (`useLegacyPackaging`). Kütüphanelerin indirme boyutu yarıdan fazla azalır; kurulumda yalnızca cihazın mimarisine ait olanlar açılır.
 
 Build tamamlandığında Expo bir kurulum sayfası ve QR kod üretir. Yeni bir sürüm yayınlandığında bu README'deki bağlantı ve [`docs/install-qr.png`](docs/install-qr.png) güncellenmelidir.
 
