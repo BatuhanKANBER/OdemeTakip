@@ -44,6 +44,11 @@ export function formatMonthLabel({ year, month }: YearMonth): string {
   return `${monthName(month)} ${year}`;
 }
 
+/** { hour: 9, minute: 5 } → "09:05" */
+export function formatClock({ hour, minute }: { readonly hour: number; readonly minute: number }): string {
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
 /** "15 Ekim" */
 export function formatDayMonth(value: IsoDate): string {
   const date = parseIsoDate(value);

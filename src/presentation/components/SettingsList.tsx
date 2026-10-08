@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { cardStyle, sharedStyles } from '../theme/styles';
@@ -40,7 +40,7 @@ export interface SettingsRowProps {
   readonly subtitle?: string | undefined;
   readonly value?: string | undefined;
   readonly onPress: () => void;
-  readonly trailing?: 'chevron' | 'radio' | 'none';
+  readonly trailing?: 'chevron' | 'radio' | 'switch' | 'none';
   readonly selected?: boolean;
   readonly destructive?: boolean;
   readonly disabled?: boolean;
@@ -60,8 +60,9 @@ export function SettingsRow({
   const { theme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const isRadio = trailing === 'radio';
+  const isSwitch = trailing === 'switch';
   const accent = destructive ? theme.colors.danger : theme.colors.primary;
-  const isFilled = selected && !destructive;
+  const isFilled = selected && !destructive && !isSwitch;
 
   return (
     <Pressable
@@ -69,8 +70,8 @@ export function SettingsRow({
       disabled={disabled}
       android_ripple={{ color: theme.colors.ripple }}
       style={({ pressed }) => [styles.row, pressed && sharedStyles.pressed, disabled && sharedStyles.disabled]}
-      accessibilityRole={isRadio ? 'radio' : 'button'}
-      accessibilityState={isRadio ? { selected, disabled } : { disabled }}
+      accessibilityRole={isRadio ? 'radio' : isSwitch ? 'switch' : 'button'}
+      accessibilityState={isRadio ? { selected, disabled } : isSwitch ? { checked: selected, disabled } : { disabled }}
       accessibilityLabel={[title, value, subtitle].filter((part) => part !== undefined).join(', ')}
     >
       <IconBadge
@@ -90,6 +91,17 @@ export function SettingsRow({
         </Text>
       )}
       {trailing === 'chevron' ? <Ionicons name="chevron-forward" size={18} color={theme.colors.textMuted} /> : null}
+      {isSwitch ? (
+        <Switch
+          value={selected}
+          onValueChange={onPress}
+          disabled={disabled}
+          trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+          thumbColor="#FFFFFF"
+          ios_backgroundColor={theme.colors.border}
+          importantForAccessibility="no"
+        />
+      ) : null}
       {isRadio ? (
         <Ionicons
           name={selected ? 'radio-button-on' : 'radio-button-off'}

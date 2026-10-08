@@ -1,13 +1,4 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { Appearance, useColorScheme, View } from 'react-native';
 import * as SystemUI from 'expo-system-ui';
 
@@ -18,6 +9,7 @@ import {
   type ThemeMode,
 } from '../../domain/entities/Appearance';
 import type { IAppearanceRepository } from '../../domain/repositories/IAppearanceRepository';
+import { usePersistedState } from '../hooks/usePersistedState';
 import { getTheme, type Theme } from './theme';
 
 export interface ThemeContextValue {
@@ -39,32 +31,13 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 ThemeContext.displayName = 'ThemeContext';
 
 export function ThemeProvider({ repository, children }: ThemeProviderProps): React.JSX.Element {
-  const [appearance, setAppearance] = useState<AppearanceSettings>(DEFAULT_APPEARANCE);
-  const [isLoaded, setIsLoaded] = useState(false);
-  const shouldPersistRef = useRef(false);
+  const {
+    value: { mode, accent },
+    isLoaded,
+    update,
+    reset: resetAppearance,
+  } = usePersistedState<AppearanceSettings>(repository, DEFAULT_APPEARANCE);
   const systemScheme = useColorScheme();
-
-  useEffect(() => {
-    let isActive = true;
-    void repository.get().then((stored) => {
-      if (!isActive) return;
-      if (stored !== null) setAppearance(stored);
-      setIsLoaded(true);
-    });
-    return () => {
-      isActive = false;
-    };
-  }, [repository]);
-
-  // Yalnızca kullanıcı değişikliklerini kaydet; ilk yükleme ve sıfırlama yazmaz.
-  useEffect(() => {
-    if (!shouldPersistRef.current) return;
-    repository.set(appearance).catch(() => {
-      // Kaydedilemezse ayar oturum boyunca geçerli kalır.
-    });
-  }, [appearance, repository]);
-
-  const { mode, accent } = appearance;
 
   useEffect(() => {
     // Yerel diyaloglar (Alert, tarih seçici) uygulamanın açık/koyu seçimini izlesin.
@@ -78,21 +51,15 @@ export function ThemeProvider({ repository, children }: ThemeProviderProps): Rea
     void SystemUI.setBackgroundColorAsync(theme.colors.background);
   }, [theme]);
 
-  const setMode = useCallback((next: ThemeMode) => {
-    shouldPersistRef.current = true;
-    setAppearance((current) => (current.mode === next ? current : { ...current, mode: next }));
-  }, []);
+  const setMode = useCallback(
+    (next: ThemeMode) => update((current) => (current.mode === next ? current : { ...current, mode: next })),
+    [update],
+  );
 
-  const setAccent = useCallback((next: ThemeAccent) => {
-    shouldPersistRef.current = true;
-    setAppearance((current) => (current.accent === next ? current : { ...current, accent: next }));
-  }, []);
-
-  const resetAppearance = useCallback(async () => {
-    shouldPersistRef.current = false;
-    setAppearance(DEFAULT_APPEARANCE);
-    await repository.clear();
-  }, [repository]);
+  const setAccent = useCallback(
+    (next: ThemeAccent) => update((current) => (current.accent === next ? current : { ...current, accent: next })),
+    [update],
+  );
 
   const value = useMemo<ThemeContextValue>(
     () => ({ theme, mode, accent, setMode, setAccent, resetAppearance }),

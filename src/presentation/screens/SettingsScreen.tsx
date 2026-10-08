@@ -1,5 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import DateTimePicker, {
+  DateTimePickerAndroid,
+  type DateTimePickerChangeEvent,
+} from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
@@ -12,6 +16,7 @@ import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { ScreenOverlay } from '../components/ui/ScreenOverlay';
 import { useDialog } from '../context/DialogContext';
 import { usePaymentState } from '../context/PaymentContext';
+import { useReminders } from '../context/ReminderContext';
 import { useSalary } from '../context/SalaryContext';
 import { useSnackbar } from '../context/SnackbarContext';
 import { useAppReset } from '../hooks/useAppReset';
@@ -19,7 +24,7 @@ import { usePaymentRemoval } from '../hooks/usePaymentRemoval';
 import { THEME_MODE_META } from '../theme/appearanceMeta';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import type { Theme } from '../theme/theme';
-import { formatMonthLabel } from '../utils/format';
+import { formatClock, formatMonthLabel } from '../utils/format';
 import { SalaryModal } from './SalaryModal';
 
 export interface SettingsScreenProps {
@@ -46,8 +51,10 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
   const snackbar = useSnackbar();
   const removePayments = usePaymentRemoval();
   const resetApp = useAppReset();
+  const reminders = useReminders();
 
   const [isSalaryModalVisible, setIsSalaryModalVisible] = useState(false);
+  const [isIosTimePickerVisible, setIsIosTimePickerVisible] = useState(false);
 
   const monthLabel = formatMonthLabel(selectedMonth);
   const monthPayments = useMemo(
@@ -78,7 +85,7 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
     const run = async (): Promise<void> => {
       const confirmed = await confirm({
         title: 'Uygulama sıfırlansın mı?',
-        message: 'Ödemeler, maaş ve ayarlar kalıcı olarak silinir.',
+        message: 'Ödemeler, maaş ve tüm ayarlar kalıcı olarak silinir.',
         tone: 'danger',
         confirmLabel: 'Sıfırla',
       });
@@ -94,6 +101,53 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
     };
     void run();
   }, [confirm, resetApp, showError, onClose, snackbar]);
+
+  const toggleReminders = useCallback(() => {
+    const run = async (): Promise<void> => {
+      if (reminders.isActive) {
+        await reminders.setEnabled(false);
+        return;
+      }
+      if (await reminders.setEnabled(true)) return;
+      const openSettings = await confirm({
+        title: 'Bildirim izni kapalı',
+        message: 'Hatırlatma için telefon ayarlarından bildirimlere izin ver.',
+        tone: 'warning',
+        confirmLabel: 'Ayarları aç',
+      });
+      if (openSettings) await Linking.openSettings();
+    };
+    void run();
+  }, [reminders, confirm]);
+
+  const handleTimeChange = useCallback(
+    (_event: DateTimePickerChangeEvent, date: Date) =>
+      reminders.setTime({ hour: date.getHours(), minute: date.getMinutes() }),
+    [reminders],
+  );
+
+  const openTimePicker = useCallback(() => {
+    if (Platform.OS !== 'android') {
+      setIsIosTimePickerVisible((visible) => !visible);
+      return;
+    }
+    const value = new Date();
+    value.setHours(reminders.settings.hour, reminders.settings.minute, 0, 0);
+    DateTimePickerAndroid.open({
+      value,
+      mode: 'time',
+      is24Hour: true,
+      onValueChange: handleTimeChange,
+      positiveButton: { label: 'Tamam', textColor: theme.colors.primary },
+      negativeButton: { label: 'Vazgeç', textColor: theme.colors.textSecondary },
+    });
+  }, [reminders.settings.hour, reminders.settings.minute, handleTimeChange, theme]);
+
+  const reminderSubtitle = reminders.isActive
+    ? 'Son günden 1 gün önce'
+    : reminders.permission.status === 'denied' && !reminders.permission.canAskAgain
+      ? 'Bildirim izni kapalı'
+      : 'Kapalı';
 
   const openSalaryModal = useCallback(() => setIsSalaryModalVisible(true), []);
   const closeSalaryModal = useCallback(() => setIsSalaryModalVisible(false), []);
@@ -113,6 +167,35 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
               onPress={openSalaryModal}
             />
           </SettingsSection>
+
+          <SettingsSection title="Hatırlatıcı">
+            <SettingsRow
+              icon="notifications-outline"
+              title="Ödeme hatırlatıcısı"
+              subtitle={reminderSubtitle}
+              trailing="switch"
+              selected={reminders.isActive}
+              onPress={toggleReminders}
+            />
+            {reminders.isActive ? (
+              <SettingsRow
+                icon="time-outline"
+                title="Saat"
+                value={formatClock(reminders.settings)}
+                onPress={openTimePicker}
+              />
+            ) : null}
+          </SettingsSection>
+          {Platform.OS === 'ios' && isIosTimePickerVisible && reminders.isActive ? (
+            <DateTimePicker
+              value={new Date(2000, 0, 1, reminders.settings.hour, reminders.settings.minute)}
+              mode="time"
+              display="spinner"
+              locale="tr-TR"
+              themeVariant={theme.scheme}
+              onValueChange={handleTimeChange}
+            />
+          ) : null}
 
           <SettingsSection title="Tema rengi">
             <AccentPicker value={accent} onChange={setAccent} />

@@ -37,6 +37,7 @@ import { usePaymentActions, usePaymentState } from '../context/PaymentContext';
 import { useSalary } from '../context/SalaryContext';
 import { useSnackbar, useSnackbarOffset } from '../context/SnackbarContext';
 import { usePaymentRemoval } from '../hooks/usePaymentRemoval';
+import { useReminderPrompt } from '../hooks/useReminderPrompt';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { toneColor, type Theme, type Tone } from '../theme/theme';
 import { getErrorMessage } from '../utils/errors';
@@ -109,6 +110,7 @@ export function HomeScreen(): React.JSX.Element {
   const { showError } = useDialog();
   const snackbar = useSnackbar();
   const removePayments = usePaymentRemoval();
+  const promptReminders = useReminderPrompt();
 
   const [form, setForm] = useState<FormState>({ visible: false, payment: null });
   const [overlay, setOverlay] = useState<Overlay>({ kind: 'none' });
@@ -206,6 +208,7 @@ export function HomeScreen(): React.JSX.Element {
 
   const handleSaved = useCallback(
     ({ payment, mode }: PaymentSaveResult) => {
+      if (mode === 'created') void promptReminders();
       const month = getYearMonth(payment.dueDate);
       if (month !== null && !isSameYearMonth(month, selectedMonth)) {
         snackbar.show(`${formatMonthLabel(month)} ayına kaydedildi`, {
@@ -216,7 +219,7 @@ export function HomeScreen(): React.JSX.Element {
       }
       snackbar.show(mode === 'created' ? 'Ödeme eklendi' : 'Ödeme güncellendi');
     },
-    [selectedMonth, selectMonth, snackbar],
+    [selectedMonth, selectMonth, snackbar, promptReminders],
   );
 
   const handleRetry = useCallback(() => {
