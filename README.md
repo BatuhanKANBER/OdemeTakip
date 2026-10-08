@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.png" width="112" alt="OdemeTakip uygulama simgesi" />
+<img src="assets/icon.png" width="112" alt="Ödeme Takip uygulama simgesi" />
 
-# OdemeTakip
+# Ödeme Takip
 
 **Aylık ödemelerini tek ekranda takip et.**<br />
 Fatura, kira, kredi kartı ve taksitler: ne ödendi, ne kaldı, maaşının ne kadarı gidiyor.
@@ -26,11 +26,11 @@ Fatura, kira, kredi kartı ve taksitler: ne ödendi, ne kaldı, maaşının ne k
     </td>
     <td>
 
-1. QR kodu telefonunun kamerasıyla okut ya da [kurulum sayfasını aç](https://expo.dev/accounts/batuhankanber/projects/odemetakip/builds/595b2657-6bd5-4b42-afae-d8bc680a57b5).
+1. QR kodu telefonunun kamerasıyla okut ya da [kurulum sayfasını aç](https://expo.dev/accounts/batuhankanber/projects/odemetakip/builds/43d97cdd-e3d9-4854-b304-255d341ef385).
 2. **Install**'a dokun ve APK'yı indir.
 3. İstenirse tarayıcına "bilinmeyen uygulamaları yükleme" izni ver.
 
-**Sürüm** 1.0.0 (build 4) · **Gereksinim** Android 7.0 ve üzeri
+**Sürüm** 1.0.0 (build 5) · **Gereksinim** Android 7.0 ve üzeri
 
 </td>
   </tr>

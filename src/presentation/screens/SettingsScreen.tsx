@@ -11,6 +11,7 @@ import { THEME_MODES } from '../../domain/entities/Appearance';
 import { formatMoney } from '../../domain/entities/Payment';
 import { AccentPicker } from '../components/AccentPicker';
 import { BrandLogo } from '../components/BrandLogo';
+import { APP_NAME } from '../constants';
 import { SettingsRow, SettingsSection } from '../components/SettingsList';
 import { ScreenHeader } from '../components/ui/ScreenHeader';
 import { ScreenOverlay } from '../components/ui/ScreenOverlay';
@@ -225,7 +226,7 @@ function SettingsContent({ onClose }: { readonly onClose: () => void }): React.J
 
           <View style={styles.about}>
             <BrandLogo size={64} />
-            <Text style={styles.appName}>OdemeTakip</Text>
+            <Text style={styles.appName}>{APP_NAME}</Text>
             <View style={styles.privacy}>
               <Ionicons name="lock-closed-outline" size={14} color={theme.colors.textSecondary} />
               <Text style={styles.privacyText}>Veriler yalnızca bu cihazda.</Text>

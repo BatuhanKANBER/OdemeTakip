@@ -24,6 +24,7 @@ import {
   type PaymentStatusFilter,
 } from '../../domain/entities/Payment';
 import { BrandLogo } from '../components/BrandLogo';
+import { APP_NAME } from '../constants';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { PaymentListItem } from '../components/PaymentListItem';
 import { SalaryCard } from '../components/SalaryCard';
@@ -323,7 +324,7 @@ export function HomeScreen(): React.JSX.Element {
           <View style={styles.headerText}>
             <Text style={styles.today}>{formatWeekdayDate(today, { withYear: false })}</Text>
             <Text style={styles.title} accessibilityRole="header">
-              Ödemelerim
+              {APP_NAME}
             </Text>
           </View>
           <IconButton
